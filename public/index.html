@@ -161,9 +161,11 @@
             <div class="screen-divider"></div>
             <div id="lobbyWelcome">Welcome back, <strong id="loggedInUsername"></strong></div>
             <div id="lobbyHints">
-                <span>Arrow keys to move</span>
-                <span class="hint-dot">·</span>
-                <span>Space to dash</span>
+                <div><kbd>← ↑ ↓ →</kbd> dodge your inbox <small>(touch: drag)</small></div>
+                <div><kbd>Space</kbd> dash, or cheat death <small>(touch: second finger)</small></div>
+                <div><kbd>E</kbd> coffee rampage, when the ☕ is full</div>
+                <div><kbd>A+S+D+F</kbd> smash the keyboard, shove everyone back</div>
+                <p>Near misses fill your coffee. Yes, really.</p>
             </div>
             <button id="startButton">&#9654;&nbsp; Play</button>
             <button id="leaderboardBtn" class="btn-secondary">Leaderboard</button>
@@ -174,16 +176,27 @@
     <!-- Game area -->
     <div id="gameArea">
         <canvas id="gameCanvas"></canvas>
-        <div id="player" class="player"></div>
+        <div id="vignette"></div>
+        <div id="player" class="player"><span id="playerFace">😎</span></div>
+        <div id="heartHud">
+            <canvas id="ecg" width="220" height="44"></canvas>
+            <span id="bpm">♥ 70</span>
+            <span id="clutchIcon" title="Last chance available">🫀</span>
+        </div>
         <div id="score">Progress: 0s000</div>
         <div id="highScore">Best: 0s</div>
         <div id="currentUserDisplay"></div>
         <div id="muteBtn" title="Toggle music">♪</div>
         <div id="backToIndex">Back to Index</div>
         <div id="milestone"></div>
+        <div id="coffeeHud">
+            <span id="coffeeHint">☕</span>
+            <div id="coffeeBar"><div id="coffeeIndicator"></div></div>
+        </div>
         <div id="dashBar"><div id="dashIndicator"></div></div>
     </div>
 
+    <script src="js/fx.js"></script>
     <script src="js/game.js"></script>
 </body>
 </html>

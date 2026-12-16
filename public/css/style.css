@@ -87,11 +87,18 @@ body {
 
 #lobbyHints {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.3);
-    letter-spacing: 0.5px;
-    margin-bottom: 28px;
+    color: rgba(255, 255, 255, 0.65);
+    line-height: 2.1;
+    margin-bottom: 22px;
 }
-.hint-dot { margin: 0 8px; }
+#lobbyHints p { margin: 8px 0 0; color: #ffcf8f; }
+#lobbyHints kbd {
+    padding: 2px 7px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 4px;
+    color: #fff;
+    font-family: inherit;
+}
 
 /* Play button */
 #startButton {
@@ -146,9 +153,70 @@ body {
     /* Anchor at origin; JS moves via transform: translate() — compositor-only, zero reflow */
     left: 0;
     top: 0;
-    background-color: #00ff00;
     will-change: transform;
 }
+
+/* The 10px .player box is the hitbox; the face is drawn larger around it */
+#playerFace {
+    position: absolute;
+    top: 50%; left: 50%;
+    font-size: 22px;
+    line-height: 1;
+    transform: translate(-50%, -50%);
+    transition: font-size 0.15s;
+}
+.player.rampage #playerFace { font-size: 44px; filter: drop-shadow(0 0 12px #ffb347); }
+.player.protected #playerFace { filter: drop-shadow(0 0 8px #fff); }
+
+/* Heartbeat */
+#vignette {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 50%, rgba(200, 0, 20, 0.55) 100%);
+}
+#heartHud {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+#ecg { width: 110px; height: 22px; }
+#bpm { width: 50px; font-size: 15px; font-weight: bold; font-variant-numeric: tabular-nums; }
+
+/* Last-chance slow motion */
+#gameArea.clutch #gameCanvas { filter: grayscale(1) contrast(1.2); }
+#gameArea.clutch #milestone { font-size: clamp(34px, 8vw, 72px); color: #fff; text-shadow: 0 0 24px #ff2020; }
+
+/* Coffee meter */
+#coffeeHud {
+    position: absolute;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    color: #ffcf8f;
+    font-size: 13px;
+    font-weight: bold;
+    white-space: nowrap;
+    pointer-events: none;
+}
+#coffeeBar {
+    width: 120px;
+    height: 6px;
+    margin: 3px auto 0;
+    background-color: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+    overflow: hidden;
+}
+#coffeeIndicator { width: 0; height: 100%; background-color: #ff9a3d; }
+#coffeeHud.full { animation: coffeeReady 0.5s ease-in-out infinite alternate; }
+@keyframes coffeeReady { to { transform: translateX(-50%) scale(1.25); } }
 
 .enemy {
     border-radius: 50%;
@@ -174,7 +242,7 @@ body {
 #muteBtn {
     position: absolute;
     top: 10px;
-    right: 80px;
+    right: 105px;
     font-size: 16px;
     color: rgba(255, 255, 255, 0.5);
     cursor: pointer;
@@ -213,15 +281,8 @@ body {
     transition: width 0.05s linear;
 }
 
-.player.dashing {
-    box-shadow: 0 0 14px 5px #00ffff;
-    background-color: #00ffff;
-}
-
-.player.near-miss {
-    box-shadow: 0 0 10px 4px #ffff00;
-    background-color: #ffff00;
-}
+.player.near-miss #playerFace { filter: drop-shadow(0 0 7px #ffff00); }
+.player.dashing #playerFace { filter: drop-shadow(0 0 10px #00ffff) drop-shadow(0 0 4px #00ffff); }
 
 /* ===== AUTH SCREEN ===== */
 @keyframes authBgPulse {
@@ -823,7 +884,7 @@ body {
 /* ===== MILESTONE FLASH ===== */
 #milestone {
     position: absolute;
-    top: 45%;
+    top: 20%; /* clear of the middle, where the player usually is */
     left: 50%;
     transform: translate(-50%, -50%);
     color: #FFD700;
@@ -834,8 +895,12 @@ body {
     transition: opacity 0.3s;
     z-index: 500;
     text-shadow: 0 0 12px #FF8C00;
-    white-space: nowrap;
+    width: 92%;
+    text-align: center;
 }
+
+.go-cause { margin: 6px 0 12px; color: #ffb3ad; font-size: 14px; }
+.go-hook { margin-bottom: 12px; color: #ffd700; font-size: 14px; font-weight: bold; }
 
 /* ===== GAME-OVER SCREEN ===== */
 @keyframes goTitlePulse {
@@ -862,10 +927,13 @@ body {
     z-index: 1001;
     width: 92%;
     max-width: 430px;
+    max-height: 96vh;
+    box-sizing: border-box;
+    overflow-y: auto;
     background: linear-gradient(160deg, rgba(8,8,20,0.97) 0%, rgba(24,4,38,0.97) 100%);
     border: 1.5px solid rgba(255,65,54,0.5);
     border-radius: 18px;
-    padding: 28px 22px 20px;
+    padding: 18px 22px 14px;
     text-align: center;
     box-shadow: 0 0 60px rgba(255,65,54,0.2), 0 0 0 1px rgba(255,255,255,0.04) inset;
     font-family: Arial, sans-serif;
@@ -922,14 +990,14 @@ body {
     font-weight: bold;
     letter-spacing: 2px;
     text-transform: uppercase;
-    margin-bottom: 18px;
+    margin-bottom: 8px;
     opacity: 0;
     animation: goSlideUp 0.5s ease both;
 }
 .go-stats {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 9px;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
     margin-bottom: 14px;
 }
 .go-stat {
@@ -996,3 +1064,6 @@ body {
     animation: restartBlink 1s ease-in-out infinite;
     margin-top: 4px;
 }
+
+.go-panel .go-restart { margin: 0 0 12px; }
+@media (max-width: 600px) { #heartHud { top: 56px; } }

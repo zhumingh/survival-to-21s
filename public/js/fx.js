@@ -1,0 +1,217 @@
+// Presentation layer for the game: jokes, emoji sprites, particles, heartbeat, sound effects.
+// Loaded before game.js. Holds no game rules; Sfx uses game.js's audioCtx / masterGain at call time.
+
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TOUCH = window.matchMedia('(pointer: coarse)').matches;
+const pick =list => list[Math.floor(Math.random() * list.length)];
+
+// ===== JOKES =====
+const LINES = {
+    graze: ['PHEW!', 'NOPE!', 'EXCUSE ME!', 'NOT TODAY!', 'PERSONAL SPACE!', 'SO CLOSE!', 'RUDE!', 'MISSED ME!'],
+    bowled: ['DECLINED', 'UNSUBSCRIBED', 'MUTED', 'ARCHIVED', 'LEFT ON READ', 'BLOCKED', 'MARKED AS SPAM'],
+    chatter: {
+        email:    ['Per my last email…', 'Just circling back!', 'Gentle reminder :)', 'Thoughts?', 'Kind regards.', 'Bumping this!'],
+        call:     ['Got 5 minutes?', 'Can you hear me?', 'You\'re on mute!', 'Is now a good time?'],
+        meeting:  ['Quick sync?', 'Let\'s take this offline', 'Could\'ve been an email', 'Next slide please'],
+        deadline: ['DUE YESTERDAY!', 'URGENT!!', 'ASAP!!!', 'EOD TODAY!']
+    },
+    intern: ['I\'ll take that meeting!', 'Happy to help!!', 'Is this paid?', 'Pick me! Pick me!'],
+    death: {
+        email:    ['Opened an email. It had attachments.', 'Circled back on. Fatally.', 'Best regards were not survived.'],
+        call:     ['Answered an unknown number.', 'Was not, in fact, on mute.'],
+        meeting:  ['Trapped in a meeting that could have been an email.', 'Said "any questions?" and someone had one.'],
+        deadline: ['Met the deadline. At full speed.', 'Said "I\'ll do it tomorrow". It was tomorrow.'],
+        replyall: ['Reply-All. No survivors.', 'Asked 400 people to stop replying to all.'],
+        boss:     ['Crushed by a weekday.', 'A classic case of the Mondays.']
+    }
+};
+
+// ===== EMOJI SPRITES (pre-rendered: drawing a bitmap is far cheaper than fillText × 200) =====
+const spriteCache = new Map();
+function drawEmoji(ctx, emoji, cx, cy, px) {
+    const key = emoji + px;
+    let sprite = spriteCache.get(key);
+    if (!sprite) {
+        sprite = document.createElement('canvas');
+        sprite.width = sprite.height = px * 3; // 1.5× padding at 2× density
+        const c = sprite.getContext('2d');
+        c.font = `${px * 2}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(emoji, px * 1.5, px * 1.6);
+        spriteCache.set(key, sprite);
+    }
+    ctx.drawImage(sprite, cx - px * 0.75, cy - px * 0.75, px * 1.5, px * 1.5);
+}
+
+// ===== PARTICLES, POPUPS, RINGS =====
+const FX = {
+    bits: [], pops: [], rings: [],
+
+    reset() { this.bits = []; this.pops = []; this.rings = []; },
+
+    burst(x, y, colors, count = 12, speed = 0.25) {
+        for (let i = 0; i < count && this.bits.length < 300; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const v = speed * (0.4 + Math.random());
+            this.bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 700, max: 700, color: pick(colors), size: 2 + Math.random() * 4 });
+        }
+    },
+
+    confetti(x, y) { this.burst(x, y, ['#ffd700', '#ff6ec7', '#00ffcc', '#7cff6b', '#6ea8ff'], 110, 0.6); },
+
+    // say: speech bubble; otherwise a bold floating word
+    pop(x, y, text, color = '#ffe34d', size = 15, say = false) {
+        if (this.pops.length > 14) this.pops.shift();
+        const life = say ? 1500 : 800;
+        this.pops.push({ x, y, text, color, size, say, life, max: life });
+    },
+
+    ring(x, y, radius, color) { this.rings.push({ x, y, radius, color, life: 350, max: 350 }); },
+
+    shake(strength) {
+        if (REDUCED_MOTION) return;
+        const s = strength;
+        document.getElementById('gameCanvas').animate(
+            [[0, 0], [-s, s], [s, -s / 2], [-s / 2, -s], [0, 0]].map(([x, y]) => ({ transform: `translate(${x}px,${y}px)` })),
+            { duration: 220 }
+        );
+    },
+
+    update(dt) {
+        for (const b of this.bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 0.0006 * dt; b.life -= dt; }
+        for (const p of this.pops) { p.y -= 0.03 * dt; p.life -= dt; }
+        for (const r of this.rings) r.life -= dt;
+        this.bits  = this.bits.filter(b => b.life > 0);
+        this.pops  = this.pops.filter(p => p.life > 0);
+        this.rings = this.rings.filter(r => r.life > 0);
+    },
+
+    draw(ctx, width) {
+        ctx.save();
+        for (const b of this.bits) {
+            ctx.globalAlpha = b.life / b.max;
+            ctx.fillStyle = b.color;
+            ctx.fillRect(b.x, b.y, b.size, b.size);
+        }
+        ctx.lineWidth = 3;
+        for (const r of this.rings) {
+            ctx.globalAlpha = (r.life / r.max) * 0.7;
+            ctx.strokeStyle = r.color;
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, r.radius * (1 - r.life / r.max), 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const p of this.pops) {
+            ctx.globalAlpha = Math.min(1, p.life / 300);
+            ctx.font = `${p.say ? '' : '900 '}${p.size}px Arial, sans-serif`;
+            const half = ctx.measureText(p.text).width / 2 + 8;
+            const x = Math.max(half, Math.min(width - half, p.x));
+            const y = Math.max(14, p.y);
+            if (p.say) {
+                ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                ctx.beginPath();
+                ctx.roundRect(x - half, y - 10, half * 2, 20, 8);
+                ctx.fill();
+                ctx.fillStyle = '#222';
+            } else {
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+                ctx.strokeText(p.text, x, y);
+                ctx.fillStyle = p.color;
+            }
+            ctx.fillText(p.text, x, y);
+        }
+        ctx.restore();
+    }
+};
+
+// ===== HEARTBEAT =====
+// danger (0..1) sets the BPM; the same beat drives the thump, the red vignette and the ECG.
+const Heart = {
+    bpm: 70, peak: 70, phase: 0, pulse: 0, trace: [],
+
+    reset() { this.bpm = this.peak = 70; this.phase = this.pulse = 0; this.trace = []; },
+
+    update(dt, danger) {
+        const target = 70 + 100 * danger; // 170 max keeps the flash under 3 per second
+        this.bpm += (target - this.bpm) * Math.min(1, dt / (target > this.bpm ? 250 : 1400));
+        this.peak = Math.max(this.peak, this.bpm);
+        this.phase += dt * this.bpm / 60000;
+        if (this.phase >= 1) {
+            this.phase %= 1;
+            this.pulse = 1;
+            Sfx.thump(this.stress());
+        }
+        this.pulse = Math.max(0, this.pulse - dt / 320);
+        this.trace.push(this.wave(this.phase));
+        if (this.trace.length > 110) this.trace.shift();
+    },
+
+    stress() { return (this.bpm - 70) / 100; },
+
+    // Cartoon ECG: small bump, big spike, small bump
+    wave(p) {
+        const hump = (at, width, height) => height * Math.exp(-((p - at) ** 2) / width);
+        return hump(0.12, 0.0006, 1) - hump(0.18, 0.0005, 0.45) - hump(0.06, 0.0003, 0.2) + hump(0.42, 0.003, 0.25);
+    },
+
+    face() {
+        const s = this.stress();
+        return s < 0.15 ? '😎' : s < 0.35 ? '🙂' : s < 0.55 ? '😬' : s < 0.8 ? '😰' : '😱';
+    },
+
+    draw() {
+        const s = this.stress();
+        document.getElementById('vignette').style.opacity =
+            REDUCED_MOTION ? s * 0.5 : Math.min(1, s * (0.35 + this.pulse * 0.65));
+
+        const canvas = document.getElementById('ecg');
+        const ctx = canvas.getContext('2d');
+        const color = s < 0.35 ? '#3dff8f' : s < 0.7 ? '#ffd23d' : '#ff4b4b';
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        this.trace.forEach((v, i) => ctx.lineTo(i * canvas.width / 110, canvas.height * (0.68 - v * 0.58)));
+        ctx.stroke();
+
+        const label = document.getElementById('bpm');
+        label.textContent = `♥ ${Math.round(this.bpm)}`;
+        label.style.color = color;
+    }
+};
+
+// ===== SOUND EFFECTS (all synthesized, all routed through masterGain so mute works) =====
+const Sfx = {
+    tone(type, from, to, duration, volume, delay = 0) {
+        if (!audioCtx || musicMuted) return;
+        const t = audioCtx.currentTime + delay;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(from, t);
+        osc.frequency.exponentialRampToValueAtTime(to, t + duration);
+        g.gain.setValueAtTime(volume, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + duration);
+        osc.connect(g);
+        g.connect(masterGain);
+        osc.start(t);
+        osc.stop(t + duration + 0.02);
+    },
+    thump(stress) { // lub-dub
+        const v = 0.5 + stress * 1.6;
+        this.tone('triangle', 120, 45, 0.13, v);
+        this.tone('triangle', 95, 40, 0.15, v * 0.7, 0.14);
+    },
+    graze(combo) { const f = 420 * Math.pow(1.06, Math.min(combo, 16)); this.tone('square', f, f * 1.5, 0.07, 0.16); },
+    dash()    { this.tone('sine', 300, 1100, 0.12, 0.3); },
+    bowl()  { this.tone('sawtooth', 500, 90, 0.14, 0.35); },
+    warn()    { this.tone('square', 880, 860, 0.09, 0.2); this.tone('square', 880, 860, 0.09, 0.2, 0.14); },
+    lock()    { this.tone('square', 1300, 1250, 0.05, 0.08); },
+    clutch()  { this.tone('sawtooth', 900, 60, 0.5, 0.6); },
+    fanfare() { [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.18, 0.28, i * 0.1)); },
+    flatline() { this.tone('sine', 990, 985, 1.3, 0.35); }
+};
