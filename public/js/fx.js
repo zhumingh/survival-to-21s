@@ -45,6 +45,8 @@ function drawEmoji(ctx, emoji, cx, cy, px) {
 }
 
 // ===== PARTICLES, POPUPS, RINGS =====
+document.fonts?.load('700 16px Fredoka'); // canvas text doesn't trigger loading by itself
+
 const FX = {
     bits: [], pops: [], rings: [], flyers: [],
 
@@ -73,6 +75,13 @@ const FX = {
     pop(x, y, text, color = '#ffe34d', size = 15, say = false) {
         if (this.pops.length > 14) this.pops.shift();
         const life = say ? 1500 : 800;
+        // Keep words readable: bubbles don't overlap, and a new shout pushes older ones up
+        for (const p of this.pops) {
+            if (Math.abs(p.x - x) > 130 || Math.abs(p.y - y) > size + 12) continue;
+            if (say) return;
+            p.y = y - size - 14;
+            p.life = Math.min(p.life, 260);
+        }
         this.pops.push({ x, y, text, color, size, say, life, max: life });
     },
 
@@ -135,24 +144,39 @@ const FX = {
         ctx.textBaseline = 'middle';
         for (const p of this.pops) {
             ctx.globalAlpha = Math.min(1, p.life / 300);
-            ctx.font = `${p.say ? '' : '900 '}${p.size}px Arial, sans-serif`;
-            const half = ctx.measureText(p.text).width / 2 + 8;
+            ctx.font = `${p.say ? 500 : 700} ${p.say ? p.size + 2 : p.size * 1.15}px Fredoka, Arial, sans-serif`;
+            const half = ctx.measureText(p.text).width / 2 + 10;
             const at = window.View3D ? View3D.project(p.x, p.y, 24) : p;
             const x = Math.max(half, Math.min(width - half, at.x));
             const y = Math.max(14, at.y);
             if (p.say) {
-                ctx.fillStyle = 'rgba(255,255,255,0.92)';
-                ctx.beginPath();
-                ctx.roundRect(x - half, y - 10, half * 2, 20, 8);
-                ctx.fill();
-                ctx.fillStyle = '#222';
-            } else {
-                ctx.lineWidth = 3;
-                ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-                ctx.strokeText(p.text, x, y);
-                ctx.fillStyle = p.color;
+                const tail = Math.max(x - half + 12, Math.min(x + half - 12, at.x));
+                const bubble = (dy, color) => {
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.roundRect(x - half, y - 12 + dy, half * 2, 24, 12);
+                    ctx.moveTo(tail - 6, y + 11 + dy); ctx.lineTo(tail + 6, y + 11 + dy); ctx.lineTo(tail, y + 18 + dy);
+                    ctx.fill();
+                };
+                bubble(2, 'rgba(5,6,20,0.4)');
+                bubble(0, '#f7f8ff');
+                ctx.fillStyle = '#23263f';
+                ctx.fillText(p.text, x, y + 1);
+                continue;
             }
-            ctx.fillText(p.text, x, y);
+            // Shouts pop in: overshoot, then settle
+            const age = Math.min(1, (p.max - p.life) / 130);
+            const scale = REDUCED_MOTION ? 1 : 0.5 + 0.5 * age + 0.3 * Math.sin(age * Math.PI);
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(scale, scale);
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = 'rgba(14,10,32,0.9)';
+            ctx.strokeText(p.text, 0, 1);
+            ctx.fillStyle = p.color;
+            ctx.fillText(p.text, 0, 0);
+            ctx.restore();
         }
     }
 };
@@ -201,11 +225,23 @@ const Heart = {
         const ctx = canvas.getContext('2d');
         const color = s < 0.35 ? '#3dff8f' : s < 0.7 ? '#ffd23d' : '#ff4b4b';
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        // The trace fades out toward the past and ends in a bright dot
+        const point = (v, i) => [i * (canvas.width - 8) / 110, canvas.height * (0.68 - v * 0.55)];
+        const fade = ctx.createLinearGradient(0, 0, canvas.width, 0);
+        fade.addColorStop(0, color + '00');
+        fade.addColorStop(0.5, color);
+        ctx.strokeStyle = fade;
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
         ctx.beginPath();
-        this.trace.forEach((v, i) => ctx.lineTo(i * canvas.width / 110, canvas.height * (0.68 - v * 0.58)));
+        this.trace.forEach((v, i) => ctx.lineTo(...point(v, i)));
         ctx.stroke();
+        if (this.trace.length) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(...point(this.trace.at(-1), this.trace.length - 1), 4.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
         const label = document.getElementById('bpm');
         label.textContent = `♥ ${Math.round(this.bpm)}`;
@@ -236,6 +272,22 @@ const Sfx = {
         this.tone('triangle', 95, 40, 0.15, v * 0.7, 0.14);
     },
     graze(combo) { const f = 420 * Math.pow(1.06, Math.min(combo, 16)); this.tone('square', f, f * 1.5, 0.07, 0.16); },
+    thunder(delay) { // a crack, then a long roll; the later it comes, the duller it is
+        if (!audioCtx || musicMuted || !Ambience.noise) return;
+        const t = audioCtx.currentTime + delay;
+        const source = audioCtx.createBufferSource(), filter = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+        source.buffer = Ambience.noise;
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(900 - delay * 600, t);
+        filter.frequency.exponentialRampToValueAtTime(60, t + 2.6);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(1.5, t + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.5, t + 0.5);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 2.8);
+        source.connect(filter); filter.connect(g); g.connect(masterGain);
+        source.start(t);
+        source.stop(t + 2.9);
+    },
     dash()    { this.tone('sine', 300, 1100, 0.12, 0.3); },
     bowl()  { this.tone('sawtooth', 500, 90, 0.14, 0.35); },
     warn()    { this.tone('square', 880, 860, 0.09, 0.2); this.tone('square', 880, 860, 0.09, 0.2, 0.14); },

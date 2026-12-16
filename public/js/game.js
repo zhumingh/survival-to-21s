@@ -7,6 +7,7 @@ const gameCtx = gameCanvas.getContext('2d');
 const player = document.getElementById('player');
 const scoreDisplay = document.getElementById('score');
 const highScoreDisplay = document.getElementById('highScore');
+const goalBar = document.getElementById('goalFill');
 const dashIndicator = document.getElementById('dashIndicator');
 
 // ===== COUNTRY DATA =====
@@ -87,8 +88,6 @@ function showAuthScreen() {
     }
 }
 
-let storyShown = false;
-
 function onLoggedIn() {
     document.getElementById('authScreen').style.display = 'none';
     document.getElementById('loggedInUsername').textContent = currentUser.username;
@@ -96,74 +95,7 @@ function onLoggedIn() {
     document.getElementById('currentUserDisplay').textContent =
         (flag ? flag + ' ' : '') + currentUser.username;
 
-    if (storyShown) {
-        showLobby();
-    } else {
-        storyShown = true;
-        showStory();
-    }
-}
-
-function showLobby() {
     document.getElementById('gameInstructions').style.display = 'flex';
-}
-
-function showStory() {
-    const screen  = document.getElementById('storyScreen');
-    const paras   = Array.from(document.querySelectorAll('.story-para'));
-    const beginBtn = document.getElementById('storyBeginBtn');
-    const skipBtn  = document.getElementById('storySkipBtn');
-
-    screen.style.opacity = '0';
-    screen.style.display = 'flex';
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-        screen.style.opacity = '1';
-    }));
-
-    const SHOW_MS  = 3400; // how long each paragraph stays visible
-    const FADE_MS  = 1300; // matches CSS transition duration
-    const timers   = [];
-    let   current  = -1;
-
-    function nextPara() {
-        // Fade out current
-        if (current >= 0) paras[current].classList.remove('visible');
-        current++;
-        if (current < paras.length) {
-            // Fade in next after the outgoing fade finishes
-            timers.push(setTimeout(() => {
-                paras[current].classList.add('visible');
-                timers.push(setTimeout(nextPara, SHOW_MS));
-            }, current === 0 ? 0 : FADE_MS));
-        } else {
-            // All done — show begin button
-            timers.push(setTimeout(() => beginBtn.classList.add('visible'), FADE_MS));
-        }
-    }
-    timers.push(setTimeout(nextPara, 400));
-
-    function proceed() {
-        timers.forEach(clearTimeout);
-        screen.style.opacity = '0';
-        skipBtn.removeEventListener('click', proceed);
-        beginBtn.removeEventListener('click', proceed);
-        document.removeEventListener('keydown', onKey);
-        setTimeout(() => {
-            screen.style.display = 'none';
-            // Reset for next time it might be shown
-            paras.forEach(p => p.classList.remove('visible'));
-            beginBtn.classList.remove('visible');
-            showLobby();
-        }, 700);
-    }
-
-    function onKey(e) {
-        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') proceed();
-    }
-
-    beginBtn.addEventListener('click', proceed);
-    skipBtn.addEventListener('click', proceed);
-    document.addEventListener('keydown', onKey);
 }
 
 // ===== PASSWORD STRENGTH =====
@@ -1056,6 +988,7 @@ function showMilestone(text, duration = 700) {
     clearTimeout(milestoneTimer);
     el.textContent = text;
     el.style.opacity = '1';
+    if (!REDUCED_MOTION) el.animate([{ scale: 0.6 }, { scale: 1.12, offset: 0.6 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
     milestoneTimer = setTimeout(() => { el.style.opacity = '0'; }, duration);
 }
 
@@ -1247,7 +1180,7 @@ function drawHud() {
     const level = rampaging ? (rampageUntil - currentElapsedMs) / RAMPAGE_DURATION : coffee / COFFEE_FULL;
     document.getElementById('coffeeIndicator').style.width = `${100 * level}%`;
     document.getElementById('coffeeHint').textContent =
-        !full ? '☕' : TOUCH ?'☕ 2 FINGERS = RAMPAGE!' : '☕ PRESS E!';
+        !full ? '☕' : TOUCH ? '☕ 2 fingers: rampage!' : '☕ Press E!';
     document.getElementById('coffeeHud').classList.toggle('full', full);
     document.getElementById('clutchIcon').style.opacity = clutchReady ? 1 : 0.2;
     Heart.draw();
@@ -1269,7 +1202,9 @@ function gameLoop(timestamp) {
     elapsedSeconds   = Math.floor(currentElapsedMs / 1000);
     isDashing        = currentElapsedMs < dashUntil;
     const cs = Math.floor((currentElapsedMs % 1000) / 10);
-    scoreDisplay.textContent = `Progress: ${elapsedSeconds}.${String(cs).padStart(2, '0')}s`;
+    scoreDisplay.textContent = `${elapsedSeconds}.${String(cs).padStart(2, '0')}s`;
+    goalBar.style.transform = `scaleX(${Math.min(1, currentElapsedMs / 21000)})`;
+    goalBar.classList.toggle('done', elapsedSeconds >= 21);
 
     if (MILESTONES[elapsedSeconds] && !milestoneShown.has(elapsedSeconds)) {
         milestoneShown.add(elapsedSeconds);
@@ -1290,6 +1225,7 @@ function gameLoop(timestamp) {
     movePlayer(dt);
     const danger = updateEnemies(dt);
     FX.update(dt);
+    Sky.update(realDt);
     drawFrame();
     if (!gameRunning) return; // died this tick: keep the final scene on screen
 
@@ -1301,6 +1237,7 @@ function gameLoop(timestamp) {
 // ===== END GAME =====
 function endGame(killer) {
     if (!gameRunning) return;
+    Sky.rest();
     gameRunning = false;
 
     cancelAnimationFrame(rafId);
@@ -1528,6 +1465,7 @@ function startGame() {
 // ===== MUSIC (Web Audio API) =====
 let audioCtx = null;
 let masterGain = null;
+let masterFilter = null; // muffles everything during slow motion
 let bgNodes = [];
 let musicMuted = false;
 let arpeggioTimer = null;
@@ -1537,7 +1475,24 @@ function ensureCtx() {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         masterGain = audioCtx.createGain();
         masterGain.gain.value = musicMuted ? 0 : 0.22;
-        masterGain.connect(audioCtx.destination);
+        masterFilter = audioCtx.createBiquadFilter();
+        masterFilter.type = 'lowpass';
+        masterFilter.frequency.value = 20000;
+        masterGain.connect(masterFilter);
+        masterFilter.connect(audioCtx.destination);
+
+        // A big empty office: a noise burst fading out, used as the room's echo
+        const echo = audioCtx.createBuffer(2, audioCtx.sampleRate * 1.8, audioCtx.sampleRate);
+        for (const channel of [0, 1]) {
+            const data = echo.getChannelData(channel);
+            for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3;
+        }
+        const room = audioCtx.createConvolver(), roomGain = audioCtx.createGain();
+        room.buffer = echo;
+        roomGain.gain.value = 0.3;
+        masterFilter.connect(room);
+        room.connect(roomGain);
+        roomGain.connect(audioCtx.destination);
     }
     if (audioCtx.state === 'suspended') audioCtx.resume();
 }
@@ -1713,8 +1668,9 @@ document.getElementById('backToIndex').addEventListener('click', () => {
     if (confirm('Are you sure you want to leave the game?')) window.location.href = 'index.html';
 });
 
-document.getElementById('startButton').addEventListener('click', () => {
+document.getElementById('startButton').addEventListener('click', async () => {
     document.getElementById('gameInstructions').style.display = 'none';
+    await window.View3D?.playIntro(); // restarts after a game over go straight to startGame()
     startGame();
 });
 

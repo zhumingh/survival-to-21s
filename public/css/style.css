@@ -1,3 +1,5 @@
+@font-face { font-family: 'Fredoka'; src: url('../fonts/fredoka.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
+
 /* Written by Ken Zhu (zhumingh@gmail.com) with the power of Claude Code */
 
 body {
@@ -9,8 +11,11 @@ body {
     background: linear-gradient(135deg, #87CEEB, #E0F7FA, #B2EBF2);
     background-size: 400% 400%;
     animation: gradientAnimation 15s ease infinite;
-    font-family: Arial, sans-serif;
+    font-family: 'Fredoka', Arial, sans-serif;
 }
+
+button, input, select { font-family: inherit; }
+* { font-synthesis: none; } /* the font stops at 700; don't let browsers fake heavier */
 
 @keyframes gradientAnimation {
     0% { background-position: 0% 50%; }
@@ -37,15 +42,16 @@ body {
 }
 
 #lobbyBox {
-    background: rgba(10, 12, 18, 0.92);
+    background: linear-gradient(165deg, rgba(24, 27, 60, 0.95), rgba(13, 13, 32, 0.97));
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
-    border-radius: 16px;
-    width: 340px;
+    border-radius: 24px;
+    width: 380px;
+    max-width: calc(100vw - 88px);
     padding: 36px 32px 28px;
     text-align: center;
     color: white;
-    font-family: Arial, sans-serif;
+    font-family: 'Fredoka', Arial, sans-serif;
     animation: authSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both,
                cardBorderPulse 4s ease-in-out 0.5s infinite;
 }
@@ -54,21 +60,18 @@ body {
 .screen-hero { margin-bottom: 24px; }
 
 .screen-title {
-    font-size: 30px;
-    font-weight: 900;
-    letter-spacing: 3px;
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: 2px;
     color: #ffffff;
-    text-transform: uppercase;
     animation: titleGlow 3s ease-in-out infinite;
 }
 .screen-title span { color: #00e664; }
 
 .screen-tagline {
     margin-top: 6px;
-    font-size: 12px;
-    letter-spacing: 3px;
-    color: rgba(255, 255, 255, 0.35);
-    text-transform: uppercase;
+    font-size: 14px;
+    color: rgba(215, 222, 255, 0.65);
 }
 
 .screen-divider {
@@ -76,6 +79,9 @@ body {
     background: linear-gradient(to right, transparent, rgba(0, 220, 90, 0.35), transparent);
     margin-bottom: 22px;
 }
+
+/* The font's kerning jams "VIV" together at display sizes */
+.screen-title, #milestone { font-kerning: none; }
 
 /* Lobby content */
 #lobbyWelcome {
@@ -86,16 +92,18 @@ body {
 #lobbyWelcome strong { color: #00e664; }
 
 #lobbyHints {
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.65);
-    line-height: 2.1;
+    font-size: 14px;
+    color: rgba(225, 230, 255, 0.8);
+    line-height: 1.95;
     margin-bottom: 22px;
 }
 #lobbyHints p { margin: 8px 0 0; color: #ffcf8f; }
 #lobbyHints kbd {
     padding: 2px 7px;
     border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: 4px;
+    border-bottom-width: 3px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
     color: #fff;
     font-family: inherit;
 }
@@ -108,10 +116,9 @@ body {
     background: linear-gradient(135deg, #1db954, #00c853);
     color: white;
     border: none;
-    border-radius: 8px;
-    font-size: 18px;
+    border-radius: 14px;
+    font-size: 20px;
     font-weight: 700;
-    letter-spacing: 2px;
     cursor: pointer;
     margin-bottom: 12px;
     transition: transform 0.15s, box-shadow 0.15s;
@@ -174,112 +181,91 @@ body {
     inset: 0;
     opacity: 0;
     pointer-events: none;
-    background: radial-gradient(ellipse at center, transparent 50%, rgba(200, 0, 20, 0.55) 100%);
+    background: radial-gradient(ellipse at center, transparent 50%, rgba(200, 0, 20, 0.42) 100%);
+}
+#gameArea { font-family: 'Fredoka', Arial, sans-serif; }
+/* Everything readable sits on a dark plate, so the office behind it can be detailed */
+#heartHud, #scoreHud, #coffeeHud, #dashHud, #muteBtn, #backToIndex {
+    position: absolute;
+    box-sizing: border-box;
+    background: rgba(13, 15, 36, 0.9);
+    border: 1px solid rgba(150, 170, 255, 0.16);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    border-radius: 14px;
 }
 #heartHud {
-    position: absolute;
-    top: 10px;
+    top: 12px;
     left: 50%;
     transform: translateX(-50%);
     display: flex;
     align-items: center;
     gap: 8px;
+    height: 36px;
+    padding: 0 12px;
     pointer-events: none;
 }
 #ecg { width: 110px; height: 22px; }
-#bpm { width: 50px; font-size: 15px; font-weight: bold; font-variant-numeric: tabular-nums; }
+#bpm { width: 52px; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#clutchIcon { transition: opacity 0.2s; }
 
 /* Last-chance slow motion */
 #gameArea.clutch #gameCanvas { filter: grayscale(1) contrast(1.2); }
-#gameArea.clutch #milestone { font-size: clamp(34px, 8vw, 72px); color: #fff; text-shadow: 0 0 24px #ff2020; }
+#gameArea.clutch #milestone { font-size: clamp(34px, 8vw, 72px); color: #fff; -webkit-text-stroke-color: #c4142c; }
 
-/* Coffee meter */
-#coffeeHud {
-    position: absolute;
-    bottom: 22px;
-    left: 50%;
-    transform: translateX(-50%);
-    text-align: center;
-    color: #ffcf8f;
-    font-size: 13px;
-    font-weight: bold;
+/* Coffee and dash meters, side by side */
+#coffeeHud, #dashHud {
+    bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 12px;
+    font-size: 15px;
+    font-weight: 600;
     white-space: nowrap;
     pointer-events: none;
 }
-#coffeeBar {
-    width: 120px;
-    height: 6px;
-    margin: 3px auto 0;
-    background-color: rgba(255, 255, 255, 0.15);
-    border-radius: 3px;
+#coffeeHud { right: calc(50% + 5px); color: #ffd9a3; transform-origin: right bottom; }
+#dashHud   { left: calc(50% + 5px);  color: #a5f3ff; }
+#coffeeBar, #dashBar {
+    width: 110px;
+    height: 9px;
+    background-color: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+    border-radius: 5px;
     overflow: hidden;
 }
-#coffeeIndicator { width: 0; height: 100%; background-color: #ff9a3d; }
-#coffeeHud.full { animation: coffeeReady 0.5s ease-in-out infinite alternate; }
-@keyframes coffeeReady { to { transform: translateX(-50%) scale(1.25); } }
+#coffeeIndicator, #dashIndicator { height: 100%; border-radius: 5px; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35); }
+#coffeeIndicator { width: 0; background: linear-gradient(90deg, #d9682b, #ffb347); }
+#dashIndicator   { width: 100%; background: linear-gradient(90deg, #1fa2ff, #3df2ff); transition: width 0.05s linear; }
+#coffeeHud.full { border-color: #ffb347; box-shadow: 0 0 22px rgba(255, 154, 46, 0.55); animation: coffeeReady 0.5s ease-in-out infinite alternate; }
+@keyframes coffeeReady { to { transform: scale(1.1); } }
 
 .enemy {
     border-radius: 50%;
     background-color: #f00;
 }
 
-#score {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    color: #fff;
-    font-size: 16px;
-}
+#scoreHud { top: 12px; left: 12px; min-width: 132px; padding: 8px 14px 9px; }
+#score { color: #fff; font-size: 26px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+#goalBar { height: 5px; margin: 7px 0 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#goalFill { height: 100%; transform: scaleX(0); transform-origin: left; border-radius: 3px; background: linear-gradient(90deg, #19e68c, #8dffcb); }
+#goalFill.done { background: linear-gradient(90deg, #ffb52e, #fff0a0); }
+#highScore { color: #ffd75e; font-size: 13px; font-weight: 500; }
 
-#highScore {
-    position: absolute;
-    top: 30px;
-    left: 10px;
-    color: #ffd700;
-    font-size: 14px;
-}
-
-#muteBtn {
-    position: absolute;
-    top: 10px;
-    right: 105px;
-    font-size: 16px;
-    color: rgba(255, 255, 255, 0.5);
+#muteBtn, #backToIndex {
+    top: 12px;
+    height: 36px;
+    line-height: 34px;
+    color: rgba(255, 255, 255, 0.75);
     cursor: pointer;
     user-select: none;
-    transition: color 0.2s;
+    transition: color 0.2s, border-color 0.2s;
 }
-#muteBtn:hover { color: rgba(255, 255, 255, 0.9); }
-#muteBtn.muted  { color: rgba(255, 255, 255, 0.2); }
-
-#backToIndex {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.5);
-    cursor: pointer;
-}
-
-#dashBar {
-    position: absolute;
-    bottom: 10px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 120px;
-    height: 6px;
-    background-color: rgba(255, 255, 255, 0.15);
-    border-radius: 3px;
-    overflow: hidden;
-}
-
-#dashIndicator {
-    width: 100%;
-    height: 100%;
-    background-color: #00ffff;
-    border-radius: 3px;
-    transition: width 0.05s linear;
-}
+#muteBtn { right: 138px; width: 36px; text-align: center; font-size: 17px; }
+#backToIndex { right: 12px; width: 118px; text-align: center; font-size: 14px; font-weight: 500; }
+#muteBtn:hover, #backToIndex:hover { color: #fff; border-color: rgba(150, 170, 255, 0.5); }
+#muteBtn.muted { color: rgba(255, 255, 255, 0.25); }
 
 .player.near-miss #playerFace { filter: drop-shadow(0 0 7px #ffff00); }
 .player.dashing #playerFace { filter: drop-shadow(0 0 10px #00ffff) drop-shadow(0 0 4px #00ffff); }
@@ -325,15 +311,15 @@ body {
 }
 
 #authBox {
-    background: rgba(10, 12, 18, 0.92);
+    background: linear-gradient(165deg, rgba(24, 27, 60, 0.95), rgba(13, 13, 32, 0.97));
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
-    border-radius: 16px;
+    border-radius: 24px;
     width: 340px;
     padding: 36px 32px 28px;
     text-align: center;
     color: white;
-    font-family: Arial, sans-serif;
+    font-family: 'Fredoka', Arial, sans-serif;
     animation: authSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both,
                cardBorderPulse 4s ease-in-out 0.5s infinite;
 }
@@ -596,7 +582,7 @@ body {
     border-radius: 8px;
     color: rgba(255, 255, 255, 0.82);
     font-size: 14px;
-    font-family: Arial, sans-serif;
+    font-family: 'Fredoka', Arial, sans-serif;
     font-weight: 500;
     text-decoration: none;
     cursor: pointer;
@@ -641,146 +627,13 @@ body {
     color: #fff;
 }
 
-/* ===== STORY / INTRO SCREEN ===== */
-@keyframes storyFadeIn {
-    from { opacity: 0; transform: translateY(16px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes declarationGlow {
-    0%, 100% { text-shadow: 0 0 12px rgba(0,255,100,0.5); }
-    50%       { text-shadow: 0 0 28px rgba(0,255,100,0.9), 0 0 50px rgba(0,255,100,0.4); }
-}
-@keyframes beginPulse {
-    0%, 100% { box-shadow: 0 4px 20px rgba(0,200,80,0.3); }
-    50%       { box-shadow: 0 4px 36px rgba(0,200,80,0.65), 0 0 60px rgba(0,200,80,0.15); }
-}
-
-#storyScreen {
-    position: fixed;
-    top: 0; left: 0;
-    width: 100%; height: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 1950;
-    background-color: #06060f;
-    background-image:
-        radial-gradient(ellipse at 50% 60%, rgba(0,200,80,0.07) 0%, transparent 65%),
-        linear-gradient(rgba(0,255,90,0.025) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(0,255,90,0.025) 1px, transparent 1px);
-    background-size: 100% 100%, 52px 52px, 52px 52px;
-    transition: opacity 0.7s ease;
-    padding: 32px 24px;
-    overflow-y: auto;
-}
-
-#storyWrap {
-    max-width: 620px;
-    width: 100%;
-    text-align: center;
-    color: white;
-    font-family: Georgia, 'Times New Roman', serif;
-}
-
-.story-logo {
-    font-family: Arial, sans-serif;
-    font-size: 13px;
-    font-weight: 900;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    color: rgba(255,255,255,0.25);
-    margin-bottom: 48px;
-}
-.story-logo span { color: rgba(0,220,90,0.5); }
-
-#storyParaWrap {
-    position: relative;
-    width: 100%;
-    height: 260px;   /* fixed height — button never shifts */
-    margin-bottom: 36px;
-}
-
-.story-para {
-    position: absolute;
-    top: 0; left: 0;
-    width: 100%;
-    opacity: 0;
-    font-size: 17px;
-    line-height: 1.9;
-    color: rgba(255,255,255,0.82);
-    transition: opacity 1.3s ease;
-    pointer-events: none;
-}
-.story-para.visible {
-    opacity: 1;
-    pointer-events: auto;
-}
-.story-para strong {
-    color: #fff;
-    font-weight: bold;
-}
-.story-para em {
-    color: rgba(200,255,220,0.9);
-    font-style: italic;
-}
-.story-declaration {
-    font-size: 22px;
-    color: #00e664 !important;
-    letter-spacing: 1px;
-    animation: declarationGlow 2.5s ease-in-out infinite;
-}
-
-#storyBeginBtn {
-    opacity: 0;
-    display: block;
-    margin: 20px auto 0;
-    padding: 14px 40px;
-    background: linear-gradient(135deg, #1db954, #00c853);
-    color: white;
-    border: none;
-    border-radius: 8px;
-    font-size: 17px;
-    font-weight: 700;
-    font-family: Arial, sans-serif;
-    letter-spacing: 1.5px;
-    cursor: pointer;
-    transition: opacity 1s ease, transform 0.15s;
-    animation: beginPulse 2s ease-in-out infinite;
-    pointer-events: none;
-}
-#storyBeginBtn.visible {
-    opacity: 1;
-    pointer-events: auto;
-}
-#storyBeginBtn:hover { transform: translateY(-2px); }
-
-#storySkipBtn {
-    position: fixed;
-    top: 20px;
-    right: 24px;
-    background: none;
-    border: 1px solid rgba(255,255,255,0.18);
-    color: rgba(255,255,255,0.35);
-    font-size: 13px;
-    font-family: Arial, sans-serif;
-    padding: 6px 14px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: color 0.2s, border-color 0.2s;
-    letter-spacing: 0.5px;
-}
-#storySkipBtn:hover {
-    color: rgba(255,255,255,0.7);
-    border-color: rgba(255,255,255,0.4);
-}
-
 /* ===== IN-GAME HUD ===== */
 #currentUserDisplay {
     position: absolute;
-    top: 30px;
-    right: 10px;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.5);
+    top: 54px;
+    right: 16px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.6);
 }
 
 /* ===== LEADERBOARD OVERLAY ===== */
@@ -884,17 +737,21 @@ body {
 /* ===== MILESTONE FLASH ===== */
 #milestone {
     position: absolute;
-    top: 20%; /* clear of the middle, where the player usually is */
+    top: 22%; /* clear of the middle, where the player usually is */
     left: 50%;
     transform: translate(-50%, -50%);
-    color: #FFD700;
-    font-size: 28px;
-    font-weight: bold;
+    color: #ffe066;
+    font-size: clamp(26px, 4.4vw, 46px);
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: 1.5px;
     pointer-events: none;
     opacity: 0;
     transition: opacity 0.3s;
     z-index: 500;
-    text-shadow: 0 0 12px #FF8C00;
+    -webkit-text-stroke: 8px #1a1030;
+    paint-order: stroke fill;
+    filter: drop-shadow(0 4px 0 rgba(10, 5, 25, 0.6));
     width: 92%;
     text-align: center;
 }
@@ -903,10 +760,6 @@ body {
 .go-hook { margin-bottom: 12px; color: #ffd700; font-size: 14px; font-weight: bold; }
 
 /* ===== GAME-OVER SCREEN ===== */
-@keyframes goTitlePulse {
-    0%, 100% { text-shadow: 0 0 12px #FF4136, 0 0 28px #FF4136; }
-    50%       { text-shadow: 0 0 30px #FF4136, 0 0 60px #FF4136, 0 0 90px #ff7b72; }
-}
 @keyframes goSlideUp {
     from { opacity: 0; transform: translateY(22px); }
     to   { opacity: 1; transform: translateY(0); }
@@ -930,20 +783,20 @@ body {
     max-height: 96vh;
     box-sizing: border-box;
     overflow-y: auto;
-    background: linear-gradient(160deg, rgba(8,8,20,0.97) 0%, rgba(24,4,38,0.97) 100%);
-    border: 1.5px solid rgba(255,65,54,0.5);
-    border-radius: 18px;
+    background: linear-gradient(165deg, rgba(24,27,60,0.97) 0%, rgba(14,13,34,0.98) 100%);
+    border: 1px solid rgba(150,170,255,0.2);
+    border-radius: 24px;
     padding: 18px 22px 14px;
     text-align: center;
-    box-shadow: 0 0 60px rgba(255,65,54,0.2), 0 0 0 1px rgba(255,255,255,0.04) inset;
-    font-family: Arial, sans-serif;
+    box-shadow: 0 24px 80px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.12) inset;
+    font-family: 'Fredoka', Arial, sans-serif;
 }
 .go-title {
-    color: #FF4136;
-    font-size: 44px;
-    font-weight: 900;
-    letter-spacing: 3px;
-    animation: goTitlePulse 1.4s ease-in-out infinite;
+    color: #ff5c6c;
+    font-size: 40px;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: 1px;
     margin-bottom: 8px;
 }
 .go-player {
@@ -967,12 +820,12 @@ body {
     letter-spacing: 0.5px;
 }
 .go-time {
-    color: #00ff88;
-    font-size: 40px;
-    font-weight: bold;
-    font-family: monospace;
-    text-shadow: 0 0 14px #00ff88;
-    margin-bottom: 8px;
+    color: #6dffb8;
+    font-size: 50px;
+    line-height: 1.1;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 4px;
 }
 .go-stars {
     font-size: 32px;
@@ -1009,10 +862,8 @@ body {
     animation: goSlideUp 0.5s ease both;
 }
 .go-stat-label {
-    color: rgba(255,255,255,0.4);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
+    color: rgba(215,222,255,0.65);
+    font-size: 12px;
     margin-bottom: 5px;
 }
 .go-stat-value {
@@ -1066,7 +917,14 @@ body {
 }
 
 .go-panel .go-restart { margin: 0 0 12px; }
-@media (max-width: 600px) { #heartHud { top: 56px; } }
+@media (max-width: 600px) {
+    #heartHud { top: auto; bottom: 56px; } /* below the arena, not over it */
+    #lobbyHints { font-size: 12.5px; line-height: 1.85; }
+    #lobbyBox { padding: 28px 20px 22px; max-width: calc(100vw - 60px); }
+    #coffeeBar, #dashBar { width: 84px; }
+    #coffeeHud.full { font-size: 13px; }
+    #coffeeHud.full #coffeeBar { display: none; } /* the hint needs the room */
+}
 
 /* ===== 3D VIEW ===== */
 #view3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -1075,3 +933,35 @@ body {
 /* Let the death close-up play before the results cover it */
 #gameArea.is-3d ~ .go-overlay, #gameArea.is-3d ~ .go-panel { animation: goReveal 0.35s 0.7s both; }
 @keyframes goReveal { from { opacity: 0; } to { opacity: 1; } }
+
+/* Menus are windows onto the running 3D office; without 3D they keep their own backdrop */
+#gameArea.is-3d #vignette { background: radial-gradient(ellipse at center, transparent 62%, rgba(200, 0, 20, 0.2) 100%); } /* the scene carries most of the alarm itself */
+#gameArea.idle > :not(#view3d) { visibility: hidden; }
+body:has(#gameArea.is-3d) :is(#authScreen, #gameInstructions) {
+    animation: none;
+    background: radial-gradient(ellipse at center, rgba(6, 7, 20, 0.45) 15%, rgba(6, 7, 20, 0) 65%);
+}
+
+/* ===== INTRO FILM ===== */
+#gameArea.cinema > :not(#view3d) { visibility: hidden; }
+#intro { position: fixed; inset: 0; z-index: 1700; pointer-events: none; overflow: hidden; font-family: 'Fredoka', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif; --bar: clamp(44px, 10.5vh, 110px); }
+#intro::before, #intro::after { content: ''; position: absolute; left: 0; right: 0; height: var(--bar); background: #000; transition: transform 0.45s ease-in; }
+#intro::before { top: 0; transform: translateY(-101%); }
+#intro::after { bottom: 0; transform: translateY(101%); }
+#intro.on::before, #intro.on::after { transform: none; transition: none; }
+#introShade { position: absolute; inset: 0; background: #000; opacity: 0; }
+#introCaption { position: absolute; left: 24px; right: 24px; bottom: calc(var(--bar) + 2.6vh); text-align: center; color: #fff; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.8); }
+#introCaption .line { font-size: clamp(19px, 2.7vw, 34px); font-weight: 500; letter-spacing: 0.3px; text-wrap: balance; animation: introLine 0.45s ease-out both; }
+#introCaption .zh { margin-top: 5px; font-size: clamp(14px, 1.45vw, 19px); letter-spacing: 2px; color: rgba(255, 255, 255, 0.78); animation: introLine 0.45s 0.1s ease-out both; }
+#introCaption.title { bottom: calc(var(--bar) + 7vh); }
+#introCaption.title .line { font-size: clamp(30px, 5.4vw, 72px); font-weight: 600; color: #ffe2ad; text-shadow: 0 0 34px rgba(255, 160, 60, 0.65), 0 3px 16px rgba(0, 0, 0, 0.8); }
+#introCaption.title .zh { font-size: clamp(16px, 2vw, 26px); letter-spacing: 5px; color: #fff; }
+#introSkip { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: calc((var(--bar) - 34px) / 2); height: 34px; padding: 0 14px; display: none; align-items: center; gap: 9px; pointer-events: auto; cursor: pointer; z-index: 1; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 17px; background: rgba(0, 0, 0, 0.45); color: rgba(255, 255, 255, 0.82); font: 500 14px 'Fredoka', Arial, sans-serif; }
+#introSkip:hover, #introSkip:focus-visible { color: #fff; border-color: rgba(255, 255, 255, 0.7); }
+#introSkip kbd { padding: 1px 7px; border-radius: 5px; background: rgba(255, 255, 255, 0.16); font: inherit; font-size: 12px; }
+#intro.on #introSkip { display: flex; }
+#intro.arrive #introShade { background: radial-gradient(circle at 50% 35%, #fff0cf, #ffb04a 75%); animation: introArrive 0.5s ease-out; }
+@keyframes introLine { from { opacity: 0; transform: translateY(8px); } }
+@keyframes introArrive { from { opacity: 0.6; } }
+@media (pointer: coarse) { #introSkip { height: 40px; bottom: calc((var(--bar) - 40px) / 2); } #introSkip kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) { #introCaption .line, #introCaption .zh { animation: none; } }
