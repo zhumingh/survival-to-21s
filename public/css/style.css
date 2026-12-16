@@ -1067,3 +1067,11 @@ body {
 
 .go-panel .go-restart { margin: 0 0 12px; }
 @media (max-width: 600px) { #heartHud { top: 56px; } }
+
+/* ===== 3D VIEW ===== */
+#view3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#gameArea.is-3d .player { visibility: hidden; } /* drawn in the scene; the element still defines the hitbox size */
+#gameArea.is-3d.clutch #gameCanvas { filter: none; }
+/* Let the death close-up play before the results cover it */
+#gameArea.is-3d ~ .go-overlay, #gameArea.is-3d ~ .go-panel { animation: goReveal 0.35s 0.7s both; }
+@keyframes goReveal { from { opacity: 0; } to { opacity: 1; } }

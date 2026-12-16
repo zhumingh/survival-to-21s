@@ -46,15 +46,24 @@ function drawEmoji(ctx, emoji, cx, cy, px) {
 
 // ===== PARTICLES, POPUPS, RINGS =====
 const FX = {
-    bits: [], pops: [], rings: [],
+    bits: [], pops: [], rings: [], flyers: [],
 
-    reset() { this.bits = []; this.pops = []; this.rings = []; },
+    reset() { this.bits = []; this.pops = []; this.rings = []; this.flyers = []; },
+
+    // 3D only: a knocked-out enemy tumbles through the air, away from (fromX, fromY)
+    fly(e, fromX, fromY) {
+        if (!window.View3D || !e.emoji || this.flyers.length > 60) return;
+        const x = e.x + e.size / 2, y = e.y + e.size / 2;
+        const a = Math.atan2(y - fromY, x - fromX) + (Math.random() - 0.5) * 0.8;
+        const v = 0.25 + Math.random() * 0.35;
+        this.flyers.push({ emoji: e.emoji, size: e.size, x, y, h: 0, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0.5 + Math.random() * 0.35, life: 1100, max: 1100 });
+    },
 
     burst(x, y, colors, count = 12, speed = 0.25) {
         for (let i = 0; i < count && this.bits.length < 300; i++) {
             const a = Math.random() * Math.PI * 2;
             const v = speed * (0.4 + Math.random());
-            this.bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 700, max: 700, color: pick(colors), size: 2 + Math.random() * 4 });
+            this.bits.push({ x, y, h: 10, vh: v * (0.6 + Math.random()), vx:Math.cos(a) * v, vy: Math.sin(a) * v, life: 700, max: 700, color: pick(colors), size: 2 + Math.random() * 4 });
         }
     },
 
@@ -71,6 +80,7 @@ const FX = {
 
     shake(strength) {
         if (REDUCED_MOTION) return;
+        if (window.View3D) { View3D.shake(strength); return; }
         const s = strength;
         document.getElementById('gameCanvas').animate(
             [[0, 0], [-s, s], [s, -s / 2], [-s / 2, -s], [0, 0]].map(([x, y]) => ({ transform: `translate(${x}px,${y}px)` })),
@@ -79,7 +89,17 @@ const FX = {
     },
 
     update(dt) {
-        for (const b of this.bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 0.0006 * dt; b.life -= dt; }
+        // Gravity pulls down the screen in 2D, and down to the floor (with a bounce) in 3D
+        for (const b of [...this.bits, ...this.flyers]) {
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            b.life -= dt;
+            if (!window.View3D) { b.vy += 0.0006 * dt; continue; }
+            b.h  += b.vh * dt;
+            b.vh -= 0.0016 * dt;
+            if (b.h < 0) { b.h = 0; b.vh *= -0.45; }
+        }
+        this.flyers = this.flyers.filter(f => f.life > 0);
         for (const p of this.pops) { p.y -= 0.03 * dt; p.life -= dt; }
         for (const r of this.rings) r.life -= dt;
         this.bits  = this.bits.filter(b => b.life > 0);
@@ -89,6 +109,12 @@ const FX = {
 
     draw(ctx, width) {
         ctx.save();
+        if (!window.View3D) this.drawShapes(ctx);
+        this.drawText(ctx, width);
+        ctx.restore();
+    },
+
+    drawShapes(ctx) {
         for (const b of this.bits) {
             ctx.globalAlpha = b.life / b.max;
             ctx.fillStyle = b.color;
@@ -102,14 +128,18 @@ const FX = {
             ctx.arc(r.x, r.y, r.radius * (1 - r.life / r.max), 0, Math.PI * 2);
             ctx.stroke();
         }
+    },
+
+    drawText(ctx, width) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         for (const p of this.pops) {
             ctx.globalAlpha = Math.min(1, p.life / 300);
             ctx.font = `${p.say ? '' : '900 '}${p.size}px Arial, sans-serif`;
             const half = ctx.measureText(p.text).width / 2 + 8;
-            const x = Math.max(half, Math.min(width - half, p.x));
-            const y = Math.max(14, p.y);
+            const at = window.View3D ? View3D.project(p.x, p.y, 24) : p;
+            const x = Math.max(half, Math.min(width - half, at.x));
+            const y = Math.max(14, at.y);
             if (p.say) {
                 ctx.fillStyle = 'rgba(255,255,255,0.92)';
                 ctx.beginPath();
@@ -124,7 +154,6 @@ const FX = {
             }
             ctx.fillText(p.text, x, y);
         }
-        ctx.restore();
     }
 };
 

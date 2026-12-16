@@ -566,22 +566,24 @@ window.addEventListener('blur', () => {
 // Touch: follow-finger (mobile moves toward wherever finger is)
 let touchTarget = null; // { x, y } in gameArea coords
 
+function setTouchTarget(touch) {
+    const r = gameArea.getBoundingClientRect();
+    const x = touch.clientX - r.left, y = touch.clientY - r.top;
+    touchTarget = window.View3D ? View3D.unproject(x, y) : { x, y };
+}
+
 // Second finger (or any new tap during a clutch) = dash, or rampage when the coffee is full
 gameArea.addEventListener('touchstart', e => {
     if (e.target.closest('#muteBtn, #backToIndex')) return; // let these receive their click
     e.preventDefault();
     if (clutchLeft > 0) triggerDash();
     else if (e.touches.length > 1) { if (!triggerRampage()) triggerDash(); }
-    const r = gameArea.getBoundingClientRect();
-    const t = e.touches[0];
-    touchTarget = { x: t.clientX - r.left, y: t.clientY - r.top };
+    setTouchTarget(e.touches[0]);
 }, { passive: false });
 
 gameArea.addEventListener('touchmove', e => {
     e.preventDefault();
-    const r = gameArea.getBoundingClientRect();
-    const t = e.touches[0];
-    touchTarget = { x: t.clientX - r.left, y: t.clientY - r.top };
+    setTouchTarget(e.touches[0]);
 }, { passive: false });
 
 gameArea.addEventListener('touchend',    e => { if (!e.touches.length) touchTarget = null; });
@@ -642,6 +644,7 @@ function bowlOver(e) {
     nerve += 20;
     FX.burst(cx, cy, ['#fff', '#6ea8ff', '#ffd700'], 8, 0.35);
     if (bowled % 2) FX.pop(cx, cy - 10 - Math.random() * 40, pick(LINES.bowled), '#7cff6b', 13);
+    FX.fly(e, playerPos.x + 5, playerPos.y + 5);
     Sfx.bowl();
 }
 
@@ -681,6 +684,7 @@ function pushEnemies(radius, pushTo) {
                 nx = dx / dist;
                 ny = dy / dist;
             }
+            e.shoved = { x: e.x, y: e.y, at: currentElapsedMs }; // lets the 3D view animate the jump
             e.x = pcx + nx * pushTo - e.size / 2;
             e.y = pcy + ny * pushTo - e.size / 2;
             pushed++;
@@ -713,6 +717,7 @@ let heading = { x: 0, y: -1 };  // last direction moved: a dash from standstill 
 let wasMoving = false;
 let kickUntil = 0;
 let wobble = { x: 0, y: 0, vx: 0, vy: 0 }; // spring that stretches and tilts the face
+let playerFace = '😎';
 let trail = [];                 // recent { x, y, at }, drawn as afterimages
 
 function movePlayer(dt = 50) {
@@ -788,7 +793,7 @@ function drawTrail() {
         const t = trail[i];
         if (Math.hypot(t.x - last.x, t.y - last.y) < 12) continue; // even spacing, nothing while standing
         gameCtx.globalAlpha = strength * (1 - (currentElapsedMs - t.at) / 160);
-        drawEmoji(gameCtx, document.getElementById('playerFace').textContent, t.x, t.y, size);
+        drawEmoji(gameCtx, playerFace, t.x, t.y, size);
         last = t;
     }
     gameCtx.globalAlpha = 1;
@@ -999,7 +1004,10 @@ function startReplyAll() {
 function startNextDay() {
     dayIndex++;
     if (dayIndex === DAYS.length) {
-        enemies.forEach(e => FX.burst(e.x, e.y, ['#ffd700', '#ff6ec7', '#00ffcc'], 4, 0.4));
+        enemies.forEach(e => {
+            FX.burst(e.x, e.y, ['#ffd700', '#ff6ec7', '#00ffcc'], 4, 0.4);
+            FX.fly(e, playerPos.x, playerPos.y);
+        });
         enemies = [];
         FX.confetti(playerPos.x, playerPos.y);
         weeksSurvived++;
@@ -1164,6 +1172,7 @@ function resizeCanvas() {
     gameCanvas.width  = gameArea.clientWidth * dpr;
     gameCanvas.height = gameArea.clientHeight * dpr;
     gameCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    window.View3D?.resize();
 }
 window.addEventListener('resize', resizeCanvas);
 
@@ -1185,6 +1194,11 @@ function drawBoss(e) {
 
 function drawFrame() {
     gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+    if (window.View3D) { // the 3D scene is underneath; this canvas only carries the text
+        View3D.render();
+        FX.draw(gameCtx, gameArea.clientWidth);
+        return;
+    }
 
     if (helperPos) drawEmoji(gameCtx, '🙋', helperPos.x + 10, helperPos.y + 10, 26);
 
@@ -1213,11 +1227,15 @@ function drawFrame() {
     FX.draw(gameCtx, gameArea.clientWidth);
 }
 
+function setFace(face) {
+    if (face === playerFace) return;
+    playerFace = face;
+    document.getElementById('playerFace').textContent = face;
+}
+
 function drawHud() {
     const rampaging = currentElapsedMs < rampageUntil;
-    const face = rampaging ? '🤪' : clutchLeft > 0 ? '🫣' : Heart.face();
-    const faceEl = document.getElementById('playerFace');
-    if (faceEl.textContent !== face) faceEl.textContent = face;
+    setFace(rampaging ? '🤪' : clutchLeft > 0 ? '🫣' : Heart.face());
     player.classList.toggle('dashing', isDashing);
     player.classList.toggle('rampage', rampaging);
     player.classList.toggle('protected', !rampaging && currentElapsedMs < invincibleUntil);
@@ -1291,7 +1309,8 @@ function endGame(killer) {
     clutchLeft = 0;
     gameArea.classList.remove('clutch');
     player.className = 'player';
-    document.getElementById('playerFace').textContent = '💀';
+    setFace('💀');
+    window.View3D?.playDeathScene();
     document.getElementById('vignette').style.opacity = '0';
     FX.shake(12);
     pauseMusic();
@@ -1346,6 +1365,7 @@ function endGame(killer) {
 
     // ── Overlay ──────────────────────────────────────────────────────
     const overlay = document.createElement('div');
+    overlay.className = 'go-overlay';
     overlay.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.75);z-index:1000;';
     document.body.appendChild(overlay);
 
@@ -1397,7 +1417,7 @@ function endGame(killer) {
     `;
     document.body.appendChild(panel);
 
-    drawPlayerPath();
+    if (!window.View3D) drawPlayerPath();
     drawPathInPanel(document.getElementById('goPathCanvas'));
 
     // Animated time counter (counts up from 0 to final time over 1.3s)
@@ -1494,6 +1514,7 @@ function startGame() {
     dayIndex  = -1;
     FX.reset();
     Heart.reset();
+    window.View3D?.reset();
     gameRunning = true;
 
     const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
