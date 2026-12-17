@@ -1,0 +1,27 @@
+{
+  "appId": "fun.kenplay.survival",
+  "productName": "Survival to 21s",
+  "electronVersion": "45.8.0",
+  "npmRebuild": false,
+  "asar": true,
+  "directories": { "output": "../dist", "buildResources": "../assets" },
+  "files": ["**/*"],
+  "electronLanguages": ["en", "zh_CN"],
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true
+  },
+  "mac": {
+    "category": "public.app-category.action-games",
+    "icon": "../assets/icon.icns",
+    "identity": "-",
+    "hardenedRuntime": false,
+    "gatekeeperAssess": false,
+    "target": ["dmg"],
+    "artifactName": "Survival-to-21s-${version}.${ext}"
+  },
+  "dmg": { "title": "Survival to 21s", "contents": [{ "x": 150, "y": 190 }, { "x": 390, "y": 190, "type": "link", "path": "/Applications" }] }
+}

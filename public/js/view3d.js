@@ -8,113 +8,56 @@
 
 import * as THREE from './vendor/three.min.js';
 import * as M from './models3d.js';
+import * as N from './nursery3d.js';
+import * as P from './pitch3d.js';
+import * as S from './shop3d.js';
+import * as F from './forest3d.js';
+import * as W from './wedding3d.js';
+import * as C from './ward3d.js';
+import * as Q from './memory3d.js';
+import * as D from './desert3d.js';
 import { AIR_GLSL, Film, air, buildAtmosphere, updateAtmosphere } from './atmosphere3d.js';
 import { Intro } from './intro3d.js';
+import { Ending } from './ending3d.js';
+import { FirstSteps, Night } from './night3d.js';
+import { Kickoff, LastKick } from './match3d.js';
+import { TheShop, TheSong } from './song3d.js';
+import { DeepTime, TheFire } from './fire3d.js';
+import { ThePaper, TheSpeech } from './speech3d.js';
+import { TheGarden, VisitingHours } from './ride3d.js';
+import { HerHand, Milk } from './name3d.js';
+import { Homecoming, LowBattery } from './carry3d.js';
+import { MAX_RINGS, floorFor, floorUniforms } from './floor3d.js';
 
 const CAMERA_TILT = 0.5;   // radians away from straight down
 const MENU_TILT   = 1.3;   // the low camera behind the menus, where the windows show
 const MENUS       = ['authScreen', 'gameInstructions'];
 const MAX_KIND    = 260;   // instances per enemy kind (200 enemies + reply-all rings + flyers)
-const COOL = new THREE.Color('#19e68c'), HOT = new THREE.Color('#ff2b3d'), COFFEE = new THREE.Color('#ff9a2e'), MOON = new THREE.Color('#9fc0ff'), WHITE = new THREE.Color('#ffffff'), GOLD = new THREE.Color('#ffc23d');
+const COOL = new THREE.Color('#19e68c'), HOT = new THREE.Color('#ff2b3d'), COFFEE = new THREE.Color('#ff9a2e'), MOON = new THREE.Color('#9fc0ff'), WHITE = new THREE.Color('#ffffff'), GOLD = new THREE.Color('#ffc23d'), CALM = new THREE.Color('#9db8e0');
 
-// ===== FLOOR: grid, heartbeat wave, shockwaves, light around the player (all in one shader) =====
-const MAX_RINGS = 4;
-const floorMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-        ...air, uPlayer: { value: new THREE.Vector2() },
-        uBeat: { value: 0 }, uStress: { value: 0 }, uPulse: { value: 0 }, uGlitch: { value: 0 }, uPower: { value: 1 },
-        uSkyLow: { value: new THREE.Color() }, uSkyLight: { value: new THREE.Color() },
-        uTint: { value: new THREE.Color() },
-        uRings: { value: Array.from({ length: MAX_RINGS }, () => new THREE.Vector4()) }, // x, z, radius, strength
-        uRingColors: { value: Array.from({ length: MAX_RINGS }, () => new THREE.Color()) }
-    },
-    vertexShader: `
-        varying vec2 vPos;
-        void main() {
-            vec4 world = modelMatrix * vec4(position, 1.0);
-            vPos = world.xz;
-            gl_Position = projectionMatrix * viewMatrix * world;
-        }`,
-    fragmentShader: `
-        varying vec2 vPos;
-        uniform vec2 uPlayer;
-        uniform float uBeat, uStress, uPulse, uGlitch, uPower, uHdr;
-        uniform vec3 uTint, uSkyLow, uSkyLight;
-        uniform vec4 uRings[${MAX_RINGS}];
-        uniform vec3 uRingColors[${MAX_RINGS}];
-
-        ${AIR_GLSL}
-
-        void main() {
-            vec2 p = vPos;
-            p.x += uGlitch * step(0.7, fract(sin(floor(p.y / 14.0) * 91.7 + floor(uTime * 12.0)) * 4375.5)) * 16.0;
-            float pixel = max(fwidth(vPos.x), fwidth(vPos.y));
-
-            // Distance to the arena edge (rounded corners); negative inside
-            vec2 q = abs(vPos) - uHalf + 18.0;
-            float edge = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - 18.0;
-            float inside = 1.0 - smoothstep(-pixel, pixel, edge);
-            float d = distance(vPos, uPlayer);
-
-            // Carpet tiles, each laid a quarter turn from the next, so the weave catches the light differently
-            vec2 tile = floor(p / 80.0);
-            vec2 local = abs(fract(p / 80.0) - 0.5) * 80.0;
-            float turned = mod(tile.x + tile.y, 2.0);
-            float detail = 1.0 - smoothstep(0.8, 2.4, pixel);
-            float weave = sin((turned > 0.5 ? p.x : p.y) * 1.5708) * 0.07 + (noise(p * 0.9) - 0.5) * 0.26;
-            float seam = smoothstep(40.0 - 1.4 - pixel, 40.0, max(local.x, local.y));
-            float wear = noise(p / 130.0) * 0.6 + noise(p / 47.0) * 0.4;
-            vec3 carpet = mix(vec3(0.030, 0.037, 0.082), vec3(0.037, 0.045, 0.096), turned);
-            carpet *= (0.78 + 0.44 * wear) * (1.0 + weave * detail) * (1.0 - 0.45 * seam);
-
-            // Night light: a warm middle, dim corners, and the moon
-            vec2 c = vPos / (uHalf + 40.0);
-            carpet *= 0.62 + 0.75 * exp(-dot(c, c) * 1.3);
-            carpet *= (0.45 + 0.55 * uPower) * mix(vec3(1.0), uSkyLight * uSkyLight * 1.25, 0.75);
-            float beam = beams(vec3(vPos.x, 0.0, vPos.y), 0.0);
-            // Rain on the glass ripples through the light on the floor
-            float trickle = 0.0;
-            if (beam * uRain > 0.01) trickle = noise(vec2((vPos.x + vPos.y * 0.55) / 7.0, vPos.y / 46.0 - uTime * 1.6)) * noise(vec2((vPos.x + vPos.y * 0.55) / 15.0, vPos.y / 90.0 - uTime * 0.8));
-            carpet += uBeam * beam * (0.75 + 0.5 * wear) * (1.0 + uRain * (trickle * 3.2 - 1.0));
-
-            // Polished floor outside, with a soft shadow where the raised carpet ends
-            vec2 slab = abs(fract(vPos / 160.0) - 0.5) * 160.0;
-            vec3 col = vec3(0.013, 0.015, 0.032) * (0.8 + 0.4 * noise(vPos / 90.0));
-            col *= 1.0 - 0.4 * smoothstep(78.6 - pixel, 80.0, max(slab.x, slab.y));
-            col *= exp(-max(edge, 0.0) / 340.0) * (1.0 - 0.5 * exp(-max(edge, 0.0) / 22.0));
-            // The windows mirrored in the polish, and mist creeping along the ground
-            float toWindow = max(vPos.y + uHalf.y + 175.0, 0.0);
-            col += uBeam * 0.55 * exp(-toWindow / 150.0) * (0.35 + 0.65 * smoothstep(96.0, 70.0, abs(fract(vPos.x / 190.0) - 0.5) * 190.0));
-            if (edge > 0.0) col += (uSkyLow * 0.05 + uBeam * 0.18)
-                * noise(vPos / 150.0 + vec2(uTime * 0.07, uTime * 0.03)) * noise(vPos / 64.0 - vec2(uTime * 0.05, 0.0)) * smoothstep(0.0, 160.0, edge) * exp(-max(edge, 0.0) / 700.0);
-            col = mix(col, carpet, inside);
-
-            // One ring leaves the player on every heartbeat and lights up the seams it crosses
-            float wave = uBeat * 640.0;
-            float ring = exp(-pow((d - wave) / 38.0, 2.0)) * (1.0 - uBeat) * (0.22 + uStress);
-            float glowLine = (1.0 - smoothstep(0.5, 1.6 + pixel, 40.0 - max(local.x, local.y))) * inside;
-            col += uTint * glowLine * (0.035 + 0.07 * uPulse * uStress + ring * 1.2);
-            col += uTint * ring * 0.09 * (0.25 + 0.75 * inside);
-
-            // Light pool around the player
-            col += uTint * (0.07 * exp(-d * d / 30000.0) + 0.05 * exp(-d * d / 4000.0)) * (0.8 + 0.4 * wear);
-
-            // Shockwaves: a bright front with a soft wake
-            for (int i = 0; i < ${MAX_RINGS}; i++) {
-                float r = distance(vPos, uRings[i].xy) - uRings[i].z;
-                float wake = r < 0.0 ? exp(r / 34.0) : 0.0;
-                col += uRingColors[i] * uRings[i].w * (exp(-r * r / 18.0) + 0.22 * wake);
-            }
-
-            // LED strip around the arena
-            col += mix(uTint, vec3(1.0), 0.35) * exp(-pow(edge / 1.5, 2.0)) * 1.1 * uHdr * uPower;
-            col += uTint * (exp(-abs(edge) / 7.0) * 0.22 + exp(-abs(edge) / 36.0) * (0.035 + 0.05 * uPulse * uStress));
-
-            col += (hash(gl_FragCoord.xy) - 0.5) / 400.0; // hides color banding in the dark
-            gl_FragColor = vec4(max(col, 0.0), 1.0);
-            #include <colorspace_fragment>
-        }`
-});
+// ===== WHAT EACH LEVEL IS MADE OF =====
+// By theme.key. build: the set; toys: models by emoji; body, cuffs, head: the player; staff: people around; kid: the child as it is by then;
+// rider: somebody who matters, sitting (father in the wheelchair, mother in her chair); pack: the robot in the player's arms;
+// boss: { body, arm, leg, paint, face: { w, h, y, z }, part? }; Enter, Goal: films
+const SETS = {
+    office: { build: M.buildOffice, toys: M.MODELS, body: M.playerBody, staff: M.COWORKERS, Goal: Ending },
+    nursery: { build: N.buildNursery, toys: N.TOYS, body: N.pajamas, cuffs: ['#7fa8d9', '#d9e8fa'], staff: M.COWORKERS, Enter: Night, Goal: FirstSteps,
+        boss: { body: N.diaper, arm: N.chubbyArm, leg: N.chubbyLeg, paint: 'paintDiaper', face: { w: 64, h: 64, y: 4, z: 18.8 } } },
+    sunday: { build: P.build, toys: P.TOYS, body: P.kit, cuffs: ['#e23744', '#ffffff'], staff: P.FANS, kid: P.KID, Enter: Kickoff, Goal: LastKick,
+        boss: { body: P.phone, arm: P.phoneArm, leg: P.phoneLeg, paint: P.paintPhone, face: { w: 54, h: 92, y: 10, z: 6.2 } } },
+    shop: { build: S.build, toys: S.TOYS, body: S.cardigan, cuffs: ['#3f6b62', '#f4ead6'], head: () => M.playerHead('#9a8a78'), staff: M.COWORKERS, kid: S.KID, Enter: TheShop, Goal: TheSong,
+        boss: { body: S.metronome, arm: S.metronomeArm, leg: S.metronomeLeg, paint: 'paintScowl', face: { w: 62, h: 62, y: -2, z: 23, tilt: -0.14 }, part: S.pendulum } },
+    wedding: { build: W.build, toys: W.TOYS, body: W.tuxedo, cuffs: ['#23283c', '#ffffff'], head: () => M.playerHead('#b9b4ae'), staff: W.GUESTS, company: true, kid: W.KID, Enter: ThePaper, Goal: TheSpeech,
+        boss: { body: W.cake, arm: W.cakeArm, leg: W.cakeLeg, paint: 'paintCake', face: { w: 62, h: 50, y: 2, z: 49 }, armAt: [56, 10, 8] } },
+    ward: { build: C.build, toys: C.TOYS, body: C.hoodie, cuffs: ['#5f6f8f', '#546383'], head: () => M.playerHead('#b9b4ae'), staff: W.GUESTS, company: true, rider: { chair: C.wheelchair, joy: () => C.father('joy'), calm: () => C.father('calm') }, Enter: VisitingHours, Goal: TheGarden,
+        boss: { body: C.bill, arm: C.billArm, leg: C.billLeg, paint: C.paintBill, face: { w: 70, h: 106, y: 12, z: 2.6 } } },
+    memory: { build: Q.build, toys: Q.TOYS, body: Q.body, cuffs: ['#3f6b62', '#f4ead6'], head: () => M.playerHead('#cfcac4'), staff: M.COWORKERS, rider: { joy: () => Q.mother('joy'), calm: () => Q.mother('calm'), hold: () => Q.mother('hold') }, Enter: Milk, Goal: HerHand,
+        boss: { body: Q.clock, arm: Q.clockArm, leg: Q.clockLeg, paint: 'paintClock', face: { w: 46, h: 46, y: 66, z: 21 }, part: Q.clockBob, partAt: [0, 24, 18] } },
+    desert: { build: D.build, toys: D.TOYS, body: D.poncho, cuffs: ['#d0703a', '#f2d49a'], head: D.dustyHead, staff: M.COWORKERS, pack: true, Enter: LowBattery, Goal: Homecoming,
+        boss: { body: D.magnet, arm: D.magnetArm, leg: D.magnetLeg, paint: 'paintMagnet', face: { w: 60, h: 60, y: 28, z: 15.5 }, armAt: [54, 22, 4] } },
+    forest: { build: F.build, toys: F.TOYS, body: F.hide, cuffs: ['#7a4a24', '#c9a06a'], head: F.wildHead, staff: F.ANCESTORS, company: true, kid: F.KID, torch: true, Enter: DeepTime, Goal: TheFire,
+        boss: { body: F.rex, arm: F.rexArm, leg: F.rexLeg, paint: 'paintNothing', face: { w: 1, h: 1, y: 0, z: -20 }, armAt: [20, 14, 26] } }
+};
 
 // ===== CHARGE WARNING: arrows streaming toward where a deadline will go =====
 const beamMaterial = new THREE.ShaderMaterial({
@@ -196,10 +139,10 @@ function characterMaterial(options) {
 const FACES = {
     '😎': { mouth: 'smirk', shades: true }, '🙂': { mouth: 'smile' }, '😬': { mouth: 'teeth' },
     '😰': { mouth: 'frown', sweat: true, wide: true }, '😱': { mouth: 'scream', wide: true },
-    '🫣': { mouth: 'scream', wide: true, sweat: true }, '🤪': { mouth: 'tongue', crazy: true }, '💀': { mouth: 'flat', dead: true },
+    '😴': { mouth: 'smile', happy: true }, '🫣': { mouth: 'scream', wide: true, sweat: true }, '🤪': { mouth: 'tongue', crazy: true }, '💀': { mouth: 'flat', dead: true },
     // For the intro film
     tired: { mouth: 'flat', lids: true }, moved: { mouth: 'smile', happy: true },
-    startled: { mouth: 'teeth', wide: true, look: 13 }, resolved: { mouth: 'smirk', firm: true }
+    startled: { mouth: 'teeth', wide: true, look: 13 }, resolved: { mouth: 'smirk', firm: true }, unsure: { mouth: 'flat', look: -11, worried: true }
 };
 const FACE_ANGLE = 1.9; // how far the decal wraps around the head, in radians
 function paintFace(ctx, emoji) {
@@ -221,7 +164,7 @@ function paintFace(ctx, emoji) {
         blush.addColorStop(1, 'rgba(255,90,70,0)');
         disc(side * 86, 26, 30, 30, blush);
         if (face.shades) continue;
-        if (face.happy) { ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(x, y + 12, 25, Math.PI + 0.35, -0.35); ctx.stroke(); continue; }
+        if (face.happy) { ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(x, y + (emoji === '😴' ? -6 : 12), 25, emoji === '😴' ? 0.35 : Math.PI + 0.35, emoji === '😴' ? Math.PI - 0.35 : -0.35); ctx.stroke(); continue; }
         const r = face.crazy ? (side < 0 ? 38 : 23) : face.wide ? 35 : 27;
         disc(x, y + 2, r + 3, r * 1.15 + 3, 'rgba(120,70,0,0.35)');
         disc(x, y, r, r * 1.15, '#ffffff');
@@ -235,7 +178,7 @@ function paintFace(ctx, emoji) {
             line([x - r - 2, y], [x + r + 2, y]);
         }
         else if (face.firm) line([x - 26, y - 36 + side * 11], [x + 26, y - 36 - side * 11]);
-        else if (face.wide) line([x - 22, y - 50 - side * 9], [x + 22, y - 50 + side * 9]);
+        else if (face.wide || face.worried) line([x - 22, y - 50 - side * 9], [x + 22, y - 50 + side * 9]);
         else if (!face.crazy) line([x - 18, y - 46 + side * 2], [x + 18, y - 46 - side * 2]);
     }
     if (face.shades) {
@@ -301,14 +244,12 @@ class View {
         this.lamp = new THREE.PointLight('#19e68c', 0, 420, 1.2);
         this.scene.add(this.lamp);
 
-        this.floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floorMaterial);
+        this.floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floorFor(1));
         this.floor.renderOrder = 1; // after everything standing on it, so hidden floor is never shaded
         this.scene.add(this.floor);
 
         this.enemyMaterial = characterMaterial({ vertexColors: true });
-        this.kinds = {};
-        for (const [emoji, parts] of Object.entries(M.MODELS))
-            this.kinds[emoji] = this.instanced(M.model(parts()), this.enemyMaterial, MAX_KIND);
+        this.kinds = {}; // built when their level first appears (dressSet)
         this.officeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, envMapIntensity: 0.5 });
 
         // Soft sprites lying on the floor: shadows, rings marking the true hitboxes, dust
@@ -322,7 +263,7 @@ class View {
         const glowing = { blending: THREE.AdditiveBlending };
         this.shadows = sprite(this.dot, 1, MAX_KIND * 2, { color: '#000000', opacity: 0.85 });
         this.discs   = sprite(M.thinRing(), 2, MAX_KIND, glowing);
-        this.glows   = sprite(this.dot, 3, 120, glowing);
+        this.glows   = sprite(this.dot, 3, 170, glowing);
         this.beams   = this.instanced(new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0).rotateX(-Math.PI / 2), beamMaterial, 16);
         this.beams.renderOrder = 3;
         this.confetti = this.instanced(M.box(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), 300);
@@ -332,9 +273,9 @@ class View {
         this.motes = Array.from({ length: 46 }, () => ({ x: Math.random() - 0.5, z: Math.random() - 0.5, h: Math.random(), seed: Math.random() * 100 }));
 
         this.staffMaterial = characterMaterial({ vertexColors: true, color: '#a3a9c4' }); // duller than the enemies
-        this.staff = M.COWORKERS.map(look => this.instanced(M.coworker(look), this.staffMaterial, 12));
+        this.staffSets = {};
 
-        this.batches = [...Object.values(this.kinds), this.shadows, this.discs, this.glows, this.beams, this.confetti, this.ghosts, ...this.staff];
+        this.props = [this.shadows, this.discs, this.glows, this.beams, this.confetti, this.ghosts];
         this.buildPlayer();
         this.buildBoss();
         this.matrix = new THREE.Matrix4();
@@ -397,7 +338,15 @@ class View {
             characterMaterial({ map: this.faceTexture, roughness: 0.3 }));
         this.hands = [-1, 1].map(side => Object.assign(new THREE.Mesh(M.playerHand(), material), { userData: { side } }));
         this.shoes = [-1, 1].map(side => Object.assign(new THREE.Mesh(M.playerShoe(), material), { userData: { side } }));
-        this.head.add(skull, new THREE.Mesh(M.playerBody(), material), face, ...this.hands);
+        this.suit = new THREE.Mesh(M.playerBody(), material); // geometry follows the level
+        this.outfits = { head: { office: skull.geometry }, body: { office: this.suit.geometry }, hand: {} };
+        this.torch = new THREE.Mesh(F.torch(), material);
+        this.torch.visible = false;
+        this.babies = Object.fromEntries(['happy', 'calm', 'cry'].map(mood => [mood, new THREE.Mesh(N.baby(mood), material)]));
+        this.baby = new THREE.Group(); // in the carrier, or wherever a film puts it
+        this.baby.rotation.order = 'YXZ';
+        this.baby.add(...Object.values(this.babies));
+        this.head.add(skull, this.suit, face, ...this.hands, this.baby, this.torch);
         this.stretch.add(this.head);
         this.player.add(this.stretch, ...this.shoes);
 
@@ -407,6 +356,148 @@ class View {
         face.renderOrder = 12;
         skull.onBeforeRender = renderer => { if (!this.onStage) renderer.clearDepth(); };
         this.scene.add(this.player);
+
+        // The child, older on every level. Arms separate, so they can be thrown up
+        this.kid = new THREE.Group();
+        this.kid.rotation.order = 'YXZ';
+        this.kidBody = new THREE.Mesh(M.child(), material);
+        this.kidArms = [-1, 1].map(side => Object.assign(new THREE.Mesh(M.childArm(), material), { userData: { side } }));
+        this.kid.add(this.kidBody, ...this.kidArms);
+        this.kid.traverse(o => { o.renderOrder = 9; });
+        this.kid.visible = false;
+        this.scene.add(this.kid);
+        this.kidAt = { x: 0, z: 0, yaw: 0 };
+        this.riders = {}; // by theme.key, built when first needed
+
+        this.pack = new THREE.Group();
+        this.packEyes = new THREE.Mesh(THREE.mergeGeometries([-4, 4].map(x => M.part(M.box(3, 5, 1), '#ffffff', [x, 23, 12.4]))), new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true }));
+        this.pack.add(new THREE.Mesh(N.helperBot(), material), this.packEyes);
+        this.pack.scale.setScalar(0.036);
+        this.pack.position.set(0, -2.02, 0.98);
+        this.pack.traverse(o => { o.renderOrder = 11; });
+        this.packEyes.renderOrder = 12;
+        this.pack.visible = false;
+        this.head.add(this.pack);
+    }
+
+    // Everything that differs between levels and isn't part of the set itself
+    dressSet() {
+        const set = this.set = SETS[theme.key], { key } = theme;
+        for (const [emoji, parts] of Object.entries(set.toys)) this.kinds[emoji] ??= this.instanced(M.model(parts()), this.enemyMaterial, MAX_KIND);
+        this.staff = this.staffSets[key] ??= set.staff.map(look => this.instanced(M.coworker(look), this.staffMaterial, 26));
+        this.staffMaterial.color.set(set.company ? '#e9e2e6' : '#a3a9c4'); // company may be seen; coworkers stay in the background
+        this.batches = [...Object.values(this.kinds), ...this.props, ...Object.values(this.staffSets).flat()];
+        this.suit.geometry = this.outfits.body[key] ??= set.body();
+        this.skull.geometry = this.outfits.head[key] ??= set.head ? set.head() : this.outfits.head.office;
+        for (const hand of this.hands) hand.geometry = this.outfits.hand[key] ??= M.playerHand(...(set.cuffs || []));
+        this.floor.material = floorFor(theme.room);
+        air.uRoom.value = theme.room;
+        air.uDream.value = key === 'sunday' ? 1 : 0;
+        if (set.kid && this.kidLook !== set.kid) {
+            this.kidLook = set.kid;
+            this.kidFaces = { smile: M.child(set.kid.shirt), flat: M.child(set.kid.shirt, 'flat') };
+            for (const arm of this.kidArms) arm.geometry = M.childArm(set.kid.shirt);
+        }
+        this.kid.visible = false;
+        this.kidAt = { x: 40, z: 40, yaw: 0 };
+        if (set.rider && !this.riders[key]) {
+            const group = this.riders[key] = new THREE.Group();
+            for (const [name, make] of Object.entries(set.rider)) group.add(Object.assign(new THREE.Mesh(make(), this.suit.material), { name, renderOrder: 11 }));
+            this.scene.add(group);
+        }
+        for (const group of Object.values(this.riders)) group.visible = false;
+        this.pack.visible = false;
+        this.riderYaw = 0;
+        this.fade = 0;
+    }
+
+    // Father or mother. x, z: where the chair stands; mood: 'joy' or 'calm'; size: their unit, about a head's radius
+    placeRider({ x, z, yaw = 0, mood = 'calm', size = 13, lift = 0, tilt = 0, roll = 0 }) {
+        const group = this.riders[theme.key];
+        group.visible = true;
+        for (const mesh of group.children) mesh.visible = mesh.name === 'chair' || mesh.name === mood;
+        group.position.set(x, lift, z);
+        group.rotation.set(tilt, yaw, roll);
+        group.scale.setScalar(size);
+        this.shadow(x, z, size * 4.2, lift);
+    }
+
+    drawRider(now, dt) {
+        if (!this.set.rider) return;
+        const laugh = REDUCED_MOTION ? 0 : Math.max(0, 1 - (COMBO_WINDOW - (comboUntil - currentElapsedMs)) / 900), x = this.me.x - this.W / 2, z = this.me.y - this.H / 2;
+        if (theme.key === 'memory') { // she stays in her chair, and looks up when something comes back to her
+            const { chair } = this.office.userData.marks, knows = laugh > 0 || (gameRunning && weeksSurvived > 0);
+            this.placeRider({ ...chair, yaw: autopilot ? -0.6 : Math.atan2(x - chair.x, z - chair.z) * 0.6, mood: knows && !autopilot ? 'joy' : 'calm', size: 13.5, lift: laugh * Math.abs(Math.sin(now / 120)) * 3 });
+            return;
+        }
+        const turn = Math.atan2(this.facing.x, this.facing.y), rolling = Math.min(1, Math.hypot(this.motion.x, this.motion.y));
+        this.riderYaw += Math.atan2(Math.sin(turn - this.riderYaw), Math.cos(turn - this.riderYaw)) * Math.min(1, dt / 70);
+        const gap = gameRunning ? 25 : 25 + Math.min(60, this.deadFor / 14); // when you drop, it rolls on a little, and he looks back
+        this.placeRider({ x: x + Math.sin(this.riderYaw) * gap, z: z + Math.cos(this.riderYaw) * gap, yaw: gameRunning ? this.riderYaw : this.riderYaw + Math.min(2.6, this.deadFor / 260), mood: gameRunning && !autopilot && (laugh > 0 || rolling > 0.5 && Math.sin(now / 1700) > 0.2) ? 'joy' : 'calm',
+            size: 7.6, tilt: this.lean * 0.5, lift: laugh * 5 + Math.abs(Math.sin(now / 45)) * 0.8 * rolling, roll: -this.motion.x * 0.06 });
+    }
+
+    // The robot, carried the way you once carried somebody else. charge: 0 … 1
+    carryPack(charge, shown = true) {
+        this.pack.visible = shown;
+        if (!shown) return;
+        const t = REDUCED_MOTION ? 0 : performance.now() / 1000, flicker = charge > 0.98 ? 1 : 0.12 + 0.88 * charge * (0.6 + 0.4 * Math.sin(t * 9) * Math.sin(t * 3.1));
+        this.packEyes.material.color.set('#8fd0ff').multiplyScalar(0.1 + 1.7 * flicker);
+        for (const hand of this.hands) { const { side } = hand.userData; hand.position.set(side * 0.66, -1.42, 1.12); hand.rotation.set(-1.5, 0, side * 0.6); }
+    }
+
+    // x, z: feet; arms 0 (down) … 1 (up); run: 0 … 1
+    placeKid({ x, z, yaw = 0, y = 0, lift = 0, arms = 0, wave = 0, roll = 0, pitch = 0, run = 0, mood = 'smile', size = this.set.kid.size }) {
+        const t = REDUCED_MOTION ? 0 : performance.now() / 1000, hop = run * Math.abs(Math.sin(t * 17)) * size * 0.42;
+        this.kid.visible = true;
+        this.kidBody.geometry = this.kidFaces[mood];
+        this.kid.scale.setScalar(size);
+        this.kid.position.set(x, y + size * 2.12 + lift + hop, z);
+        this.kid.rotation.set(pitch + run * 0.16, yaw, roll + run * Math.sin(t * 17) * 0.1);
+        for (const arm of this.kidArms) {
+            const { side } = arm.userData, flap = wave * Math.sin(t * 15) * 0.16;
+            arm.position.set(side * 0.5, -1.08, 0.06);
+            arm.rotation.set(0.5 * arms + run * Math.sin(t * 17) * side * 0.9, 0, -side * (2.75 - 2.0 * arms + flap));
+        }
+        if (y < 100) this.shadow(x, z, size * 2.7, lift + hop);
+    }
+
+    // Level 3: plays beside you, and sits down to wait when it isn't you playing. Level 4: listens by the piano
+    drawKid(now, dt) {
+        if (!this.set.kid || theme.key === 'forest') { this.kid.visible = false; return; }
+        const me = { x: this.me.x - this.W / 2, z: this.me.y - this.H / 2 }, at = this.kidAt, laugh = Math.max(0, 1 - (COMBO_WINDOW - (comboUntil - currentElapsedMs)) / 800);
+        if (theme.key === 'wedding') { // dancing with somebody who looks very happy
+            const { stage } = this.office.userData.marks, spin = REDUCED_MOTION ? 0.4 : now / 900, step = REDUCED_MOTION ? 0 : Math.abs(Math.sin(now / 260 * Math.PI / 2)), away = this.calm > 0.5;
+            const cx = stage.x, cz = stage.z - 34;
+            this.placeKid({ x: cx + Math.cos(spin) * 17, z: cz + Math.sin(spin) * 10, mood: away ? 'flat' : 'smile', yaw: away ? Math.atan2(me.x - cx, me.z - cz) : Math.atan2(-Math.cos(spin), -Math.sin(spin)), arms: Math.max(0.35, laugh), wave: laugh, lift: step * 4 + laugh * 6 });
+            this.put(this.staff[1], cx - Math.cos(spin) * 17, step * 4 - 8, cz - Math.sin(spin) * 10, 0, Math.atan2(Math.cos(spin), Math.sin(spin)), 0, 1);
+            return;
+        }
+        if (theme.key === 'shop') {
+            const { piano } = this.office.userData.marks, beat = REDUCED_MOTION ? 0 : Math.abs(Math.sin(now / 260));
+            this.placeKid({ x: piano.x + 104, z: piano.z + 62, mood: this.calm > 0.5 ? 'flat' : 'smile', yaw: this.calm > 0.5 ? Math.PI - 0.4 : Math.atan2(me.x - piano.x - 104, me.z - piano.z - 62), arms: laugh, wave: laugh, lift: (1 - this.calm) * beat * (1.5 + 9 * laugh) });
+            return;
+        }
+        const waiting = autopilot || !gameRunning, goal = waiting ? { x: Math.sign(me.x || 1) * (this.W / 2 + 22), z: Math.max(-this.H / 2 + 30, Math.min(this.H / 2 - 30, at.z)) }
+            : { x: me.x - this.facing.x * 44 + this.facing.y * 26, z: me.z - this.facing.y * 44 - this.facing.x * 26 + 6 };
+        const dx = goal.x - at.x, dz = goal.z - at.z, far = Math.hypot(dx, dz), step = Math.min(far, Math.max(0, far - 8) * dt / 170);
+        if (far > 1) { at.x += dx / far * step; at.z += dz / far * step; }
+        const run = Math.min(1, step / dt * 5), turn = run > 0.1 ? Math.atan2(dx, dz) : waiting ? Math.atan2(me.x - at.x, me.z - at.z) : 0;
+        at.yaw += Math.atan2(Math.sin(turn - at.yaw), Math.cos(turn - at.yaw)) * Math.min(1, dt / 90);
+        this.placeKid({ x: at.x, z: at.z, yaw: at.yaw, run, mood: waiting ? 'flat' : 'smile', pitch: this.lean * 0.5 * Math.cos(at.yaw), arms: waiting ? 0 : Math.max(0.35 * run, laugh), wave: laugh, size: this.set.kid.size * 0.82, lift: waiting && run < 0.1 ? -5 : laugh * Math.abs(Math.sin(now / 90)) * 9 });
+    }
+
+    // What the player wears, and where the baby is: 'carrier', 'floor' or null
+    dressPlayer(mood, where = mood && 'carrier') {
+        this.baby.visible = !!mood;
+        if (!mood) return;
+        for (const [name, mesh] of Object.entries(this.babies)) mesh.visible = name === mood;
+        const parent = where === 'carrier' ? this.head : this.scene;
+        if (this.baby.parent !== parent) parent.add(this.baby);
+        if (where !== 'carrier') return;
+        this.baby.position.set(0, -1.2, 0.98);
+        this.baby.rotation.set(0, 0, 0);
+        this.baby.scale.setScalar(0.44);
     }
 
     buildBoss() {
@@ -421,17 +512,40 @@ class View {
             Object.assign(new THREE.Mesh(M.bossLeg(), trim), { userData: { side, leg: true } }),
             Object.assign(new THREE.Mesh(M.bossArm(), trim), { userData: { side } })
         ]);
+        this.bossSkins = { office: { parts: [...this.bossBody.children], leg: M.bossLeg(), arm: M.bossArm() } };
+        this.bossTrim = trim;
         this.boss.add(this.bossBody, ...this.bossLimbs);
         this.boss.visible = false;
         this.scene.add(this.boss);
     }
 
+    bossSkin() {
+        const { key } = theme;
+        if (this.bossSkins[key]) return this.bossSkins[key];
+        const { body, arm, leg, face, part, partAt = [0, -24, 30], armAt } = SETS[key].boss;
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(face.w, face.h), characterMaterial({ map: this.bossTexture, transparent: true, depthWrite: false, roughness: 0.5 }));
+        front.position.set(0, face.y, face.z);
+        front.rotation.x = face.tilt || 0;
+        front.renderOrder = 5;
+        const parts = [new THREE.Mesh(body(), this.bossTrim), front], swing = part && new THREE.Mesh(part(), this.bossTrim);
+        if (swing) { swing.position.set(...partAt); parts.push(swing); }
+        this.bossBody.add(...parts);
+        return this.bossSkins[key] = { parts, swing, arm: arm(), leg: leg(), armAt };
+    }
+
     paintBoss(day, stunned) {
-        const key = day + stunned;
+        const key = day + stunned + theme.key;
         if (this.bossKey === key) return;
         this.bossKey = key;
         const c = this.bossTexture.image.getContext('2d');
         c.setTransform(2, 0, 0, 2, 0, 0); // laid out on a 256 square
+        const paint = SETS[theme.key].boss?.paint;
+        if (paint) {
+            c.clearRect(0, 0, 256, 256);
+            if (typeof paint === 'string') this[paint](c, day, stunned); else paint(c, day, stunned);
+            this.bossTexture.needsUpdate = true;
+            return;
+        }
         c.fillStyle = '#fbf7ec'; c.fillRect(0, 0, 256, 256);
         c.fillStyle = '#e4dcc8'; // the days you have left
         for (let i = 0; i < 21; i++) { c.beginPath(); c.roundRect(22 + i % 7 * 31, 100 + Math.floor(i / 7) * 50, 24, 36, 5); c.fill(); }
@@ -461,23 +575,61 @@ class View {
         this.bossTexture.needsUpdate = true;
     }
 
+    paintNothing() {}
+
+    paintCake(c, stage, stunned) { this.paintDiaper(c, stage, stunned, { label: '#e0407a', ink: '#4a2030', iris: '#e0407a' }); }
+
+    paintMagnet(c, stage, stunned) { this.paintDiaper(c, stage, stunned, { label: '#ffffff', halo: '#5a1410', ink: '#2a0c0a', iris: '#3a6ae0' }); }
+
+    // A dial that has lost its hands, and is not angry, only empty
+    paintClock(c, stage, stunned) {
+        c.font = '700 46px Fredoka, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#8f7f86'; c.fillText(stage, 128, 196, 200);
+        c.strokeStyle = '#5a4a52'; c.lineCap = 'round'; c.lineWidth = 11;
+        for (const side of [-1, 1]) { c.beginPath(); if (stunned) c.arc(128 + side * 44, 104, 17, 0, 7); else { c.ellipse(128 + side * 44, 104, 20, 27, 0, 0, 7); c.fillStyle = '#5a4a52'; c.fill(); } c.stroke(); }
+        c.beginPath(); c.ellipse(128, 156, 12, 9, 0, 0, 7); c.stroke();
+    }
+
+    paintScowl(c, stage, stunned) { this.paintDiaper(c, stage, stunned, { label: '#7a2f12', ink: '#2a140a', iris: '#c01c30' }); }
+
+    paintDiaper(c, stage, stunned, { label = '#e2447a', halo = '#ffffff', ink = '#3a2a1a', iris = '#7a9a1e' } = {}) {
+        c.lineCap = c.lineJoin = 'round';
+        c.font = '700 54px Fredoka, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.strokeStyle = halo; c.lineWidth = 12; c.strokeText(stage, 128, 48, 236);
+        c.fillStyle = label; c.fillText(stage, 128, 48, 236);
+        const disc = (x, y, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+        const line = (x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+        c.strokeStyle = ink; c.lineWidth = 12;
+        for (const side of [-1, 1]) {
+            const x = 128 + side * 46;
+            if (stunned) { line(x - 16, 106, x + 16, 138); line(x + 16, 106, x - 16, 138); continue; }
+            disc(x, 124, 27, ink); disc(x, 124, 22, '#ffffff');
+            disc(x - side * 5, 127, 11, iris); disc(x - side * 5, 127, 5, '#1a1408');
+            line(x - side * 30, 112, x + side * 26, 86);
+        }
+        c.beginPath();
+        if (stunned) c.arc(128, 190, 16, 0, 7); else [0, 1, 2, 3, 4, 5, 6].forEach(i => c.lineTo(80 + i * 16, 186 + (i % 2 ? -9 : 9)));
+        c.stroke();
+    }
+
+    // The set for the current level
     buildOffice() {
         if (this.office) {
             this.scene.remove(this.office);
             for (const { geometry, material } of this.office.children) {
                 geometry.dispose();
                 if (material === this.officeMaterial) continue;
-                if (material.map !== this.dot) material.map.dispose();
+                if (material.map !== this.dot) material.map?.dispose();
                 material.dispose();
             }
         }
-        this.office = M.buildOffice(this.W, this.H, this.dot, this.officeMaterial);
+        this.dressSet();
+        this.office = this.set.build(this.W, this.H, this.dot, this.officeMaterial);
         this.scene.add(this.office);
         if (this.atmosphere) {
             this.scene.remove(this.atmosphere);
             for (const { geometry } of this.atmosphere.children) geometry.dispose();
         }
-        this.atmosphere = buildAtmosphere(this.W, this.H);
+        this.atmosphere = buildAtmosphere(this.W, this.H, theme.room);
         this.scene.add(this.atmosphere);
     }
 
@@ -547,6 +699,12 @@ class View {
 
     // The film before the first run; resolves when it is over or skipped
     playIntro() { return new Intro(this).play(); }
+
+    // The goal of a level is reached; `kind` is a key of theme.endings
+    playGoal(kind) { return new this.set.Goal(this, kind).play(); }
+
+    // Opens the level that `level` already says it is
+    playEnter() { this.buildOffice(); return new this.set.Enter(this).play(); }
 
     // After death the game loop stops; keep drawing just long enough for the close-up, then rest
     playDeathScene() {
@@ -620,8 +778,10 @@ class View {
         const rampaging = currentElapsedMs < rampageUntil;
         this.tint.copy(COOL).lerp(HOT, Math.min(1, stress * 1.1));
         // Sunrise outshines the alarm: you made it
-        this.glory = (this.glory || 0) + ((gameRunning && Sky.mood() === 'dawn' ? 1 : 0) - (this.glory || 0)) * Math.min(1, dt / 400);
+        this.glory = (this.glory || 0) + ((gameRunning && weeksSurvived > 0 && dayIndex < 0 ? 1 : 0) - (this.glory || 0)) * Math.min(1, dt / 400);
         this.tint.lerp(GOLD, this.glory * 0.8);
+        this.calm = (this.calm || 0) + ((gameRunning && autopilot ? 1 : 0) - (this.calm || 0)) * Math.min(1, dt / 250);
+        this.tint.lerp(CALM, this.calm * 0.85);
         if (rampaging) this.tint.copy(COFFEE);
         this.rimLight(0.7);
         beamMaterial.uniforms.uTime.value = REDUCED_MOTION ? 0 : now / 1000 % 1000;
@@ -633,8 +793,10 @@ class View {
         this.drawEnemies(now);
         this.drawEffects();
         this.drawPlayer(now, rampaging);
+        this.drawKid(now, dt);
+        this.drawRider(now, dt);
         this.drawAir(now, dt);
-        const party = gameRunning && Sky.mood() === 'dawn', watching = party || rampaging || stress > 0.6 || clutchLeft > 0 || (!gameRunning && !this.idle);
+        const party = gameRunning && weeksSurvived > 0 && dayIndex < 0, watching = party || rampaging || stress > 0.6 || clutchLeft > 0 || (!gameRunning && !this.idle);
         this.attention = (this.attention || 0) + ((watching ? 1 : 0) - (this.attention || 0)) * 0.08;
         this.drawStaff(now, party);
         this.present(dt, stress);
@@ -655,8 +817,13 @@ class View {
         u.uFocus.value.set(focus.x / this.W, 1 - focus.y / this.H);
         u.uKick.value = this.shakeLeft > 0 ? this.shakeSize / 10 * this.shakeLeft / 260 : 0;
         this.drain = (this.drain || 0) + ((clutchLeft > 0 ? 1 : 0) - (this.drain || 0)) * Math.min(1, dt / 90);
-        u.uDrain.value = this.drain;
-        u.uShade.value.copy(floorMaterial.uniforms.uSkyLow.value).lerp(this.tint, 0.4 * stress);
+        // The quiet house loses its color, and every near miss brings some back
+        if (theme.fades && gameRunning && !Sky.hold) {
+            const remembering = comboUntil - currentElapsedMs > COMBO_WINDOW - 500 || weeksSurvived > 0;
+            this.fade = Math.max(0, Math.min(1, (this.fade || 0) + (remembering ? -dt / 900 : dt / 9000)));
+        }
+        u.uDrain.value = Math.max(this.drain, (this.fade || 0) * 0.94);
+        u.uShade.value.copy(floorUniforms.uSkyLow.value).lerp(this.tint, 0.4 * stress);
         u.uSeed.value = REDUCED_MOTION ? 0 : this.lastTime % 1000;
         this.film.render(this.scene, this.camera);
     }
@@ -667,32 +834,75 @@ class View {
         const flicker = power < 0.9 ? 0.6 + 0.4 * Math.sin(now / 23) * Math.sin(now / 61) : 1;
         air.uHdr.value = this.useFilm ? 1.9 : 1;
         updateAtmosphere(Sky, this.camera, REDUCED_MOTION ? 40 : now / 1000 % 3600);
-        this.atmosphere.userData.slices.visible = this.useFilm;
+        this.atmosphere.userData.slices.visible = this.useFilm && !['sunday', 'desert'].includes(theme.key);
         this.sun.color.setRGB(...sky.light);
         this.sun.intensity = sky.lightPower * (0.55 + 0.45 * power) + lightning * 1.1;
         this.hemi.color.setRGB(...sky.light).lerp(WHITE, 0.4);
         this.hemi.intensity = sky.ambient * (0.6 + 0.4 * power) + lightning * 0.8;
         this.scene.background.setRGB(...sky.low).multiplyScalar(0.035);
         this.officeMaterial.color.setScalar(0.3 + 0.7 * power);
-        const { screens, glows } = this.office.userData;
-        screens.color.setScalar((0.06 + 0.94 * power) * flicker * (this.useFilm ? 1.35 : 1));
+        const { screens, glows, imagined, lamps } = this.office.userData;
+        if (imagined) imagined.scale.y = Math.max(0.001, air.uDream.value);
+        for (const lamp of lamps || []) lamp.color.setScalar(0.22 + Math.min(1.1, power * 1.1));
+        screens.color.setScalar((0.06 + 0.94 * power) * flicker * (this.useFilm ? 1.35 : 1) * (this.office.userData.photoLight || 1));
         glows.opacity = 0.45 * power * flicker;
         glows.color.copy(WHITE);
-        floorMaterial.uniforms.uPower.value = power;
-        floorMaterial.uniforms.uSkyLow.value.setRGB(...sky.low);
-        floorMaterial.uniforms.uSkyLight.value.setRGB(...sky.light);
+        floorUniforms.uPower.value = power;
+        floorUniforms.uSkyLow.value.setRGB(...sky.low);
+        floorUniforms.uSkyLight.value.setRGB(...sky.light);
     }
 
-    // Coworkers type away, turn around when it gets loud, and celebrate what is worth celebrating
+    // Time handed to the AI is paid for by what is around: coworkers are gone and their desks go dark,
+    // or (level 2) snapshots of the baby's firsts turn back into undeveloped film, one by one
+    seatTaken(i) {
+        const { seats, deskLights } = this.office.userData, seat = seats[i];
+        const gone = !this.fullHouse && seat.rank < Math.floor((aiMs - levelAiMs) / 21000 * seats.length * 1.2 + 0.2);
+        const here = aiMs === 0 || this.fullHouse ? 1 : seat.here + ((gone ? 0 : 1) - seat.here) * 0.06;
+        if (Math.abs(here - seat.here) < 0.001) return seat.here;
+        seat.here = here;
+        for (const { mesh, full, perDesk, dark = 0 } of deskLights) {
+            const { color } = mesh.geometry.attributes, from = seat.desk * perDesk * 3;
+            for (let n = from; n < from + perDesk * 3; n++) color.array[n] = full[n] * Math.max(dark, here * 1.05 - 0.05);
+            color.needsUpdate = true;
+        }
+        return here;
+    }
+
+    // People: coworkers type away and turn around when it gets loud; fans watch and do the wave;
+    // ancestors sit by their fires, which the time held on lights one after another
     drawStaff(now, party, emptySeat = -1) {
-        this.office.userData.seats.forEach(({ x, z, turn }, i) => {
-            if (i === emptySeat) return;
+        const person = (i, ...place) => this.put(this.staff[i % this.staff.length], ...place);
+        this.office.userData.seats.forEach((seat, i) => {
+            const { x, z, y = 0, turn, photo, lamp, fire, watch } = seat;
+            if (fire) return this.drawFire(seat, i, now, person);
+            const here = this.seatTaken(i);
+            if (i === emptySeat || here < 0.02 || photo || lamp) return;
+            if (theme.key === 'sunday' && air.uDream.value < 0.9) return; // nobody in the stands until somebody imagines them
             const t = REDUCED_MOTION ? i : now / 1000 + i * 1.7;
-            const hop = party ? Math.abs(Math.sin(t * 5)) * 13 : 0;
-            const turnBack = Math.max(0, Math.min(1, this.attention * 1.5 - (i % 5) * 0.12)); // not all at once
+            const wave = watch && !REDUCED_MOTION ? Math.max(0, Math.sin(x * 0.011 - now / 620)) ** 14 * 15 : 0;
+            const hop = party || (watch && comboUntil - currentElapsedMs > COMBO_WINDOW - 700) ? Math.abs(Math.sin(t * 5)) * 13 : wave;
+            const turnBack = watch ? 1 : Math.max(0, Math.min(1, this.attention * 1.5 - (i % 5) * 0.12)); // not all at once
             const typing = (1 - turnBack) * Math.sin(t * 9) * 0.6;
-            this.put(this.staff[i % this.staff.length], x, hop + typing, z, 0, turn + Math.PI * (1 - turnBack) + Math.sin(t * 0.7) * 0.12, Math.sin(t * (party ? 5 : 1.1)) * (party ? 0.12 : 0.03), 1);
+            person(i, x, y + hop + typing, z, 0, turn + Math.PI * (1 - turnBack) + Math.sin(t * 0.7) * 0.12, Math.sin(t * (party ? 5 : 1.1)) * (party ? 0.12 : 0.03), here);
         });
+    }
+
+    drawFire(seat, i, now, person) {
+        const progress = this.fires ?? (gameRunning ? levelMs() / theme.goal : 1);
+        seat.lit = (seat.lit || 0) + ((progress >= seat.lights ? 1 : 0) - (seat.lit || 0)) * 0.05;
+        if (seat.lit < 0.02) return;
+        this.flame(seat.x, 9, seat.z, 30 * seat.lit, now + i * 377);
+        this.put(this.glows, seat.x, 1.7, seat.z + 8, 0, 0, 0, 250 * seat.lit, 1, 190 * seat.lit, this.color.set('#ff7a2a').multiplyScalar(0.55 * seat.lit));
+        seat.people.forEach(({ dx, dz, turn }, n) => person(i * 2 + n, seat.x + dx, -22 + Math.sin(now / 900 + i + n) * 0.6, seat.z + dz, 0, turn, 0, seat.lit));
+    }
+
+    // Fire, as a stack of soft lights that never sit still
+    flame(x, y, z, size, now) {
+        const t = REDUCED_MOTION ? 0 : now / 1000;
+        for (const [k, color, height] of [[1.15, '#8a3406', 0.12], [0.8, '#e86a10', 0.22], [0.56, '#ff9a24', 0.5], [0.34, '#ffb83a', 0.68], [0.42, '#ffe39a', 0.2]]) {
+            const flick = 1 + 0.14 * Math.sin(t * 13 + k * 9) + 0.08 * Math.sin(t * 29 + k * 4);
+            this.billboard(this.glows, x + Math.sin(t * 7 + k * 5) * size * 0.07, y + size * height * flick, z, size * k * flick, this.color.set(color).multiplyScalar(this.useFilm ? 1.15 : 0.9));
+        }
     }
 
     moveCamera(dt) {
@@ -720,12 +930,14 @@ class View {
     }
 
     drawFloor(now, stress) {
-        const u = floorMaterial.uniforms;
+        const u = floorUniforms;
         u.uPlayer.value.set(this.me.x - this.W / 2, this.me.y - this.H / 2);
         u.uBeat.value = Heart.phase;
         u.uPulse.value = REDUCED_MOTION ? 0 : Heart.pulse;
         u.uStress.value = REDUCED_MOTION ? stress * 0.3 : stress;
         u.uTint.value.copy(this.tint);
+        const beat = REDUCED_MOTION ? 0 : this.tempo ?? (theme.beatMs && gameRunning ? levelMs() / theme.beatMs : 0); // a film sets its own
+        u.uTempo.value.set(beat % 1, Math.floor(beat));
         u.uGlitch.value = currentElapsedMs < wifiUntil && !REDUCED_MOTION ? 1 : 0;
         for (let i = 0; i < MAX_RINGS; i++) {
             const r = FX.rings[FX.rings.length - 1 - i];
@@ -764,22 +976,47 @@ class View {
             let rx = this.lean, ry = 0, rz = 0, sx = s, sy = s;
             let y = s * 0.62 + lift;
 
+            const move = theme.moves[e.emoji];
             if (e.type === 'replyall') { ry = Math.atan2(e.xSpeed, e.ySpeed); rx = 0; rz = Math.sin(p * 2) * 0.25; }
+            else if (move === 'drive') { // faces where it goes: crouches or winds up backwards, then strikes
+                const back = e.state === 'lock' ? 9 + Math.sin(now / 16) * 3 : 0;
+                ry = e.state === 'wander' ? Math.atan2(e.xSpeed, e.ySpeed) : Math.atan2(Math.cos(e.aim), Math.sin(e.aim));
+                x -= Math.sin(ry) * back; z -= Math.cos(ry) * back;
+                rx = this.lean * 0.4; rz = Math.sin(now / 40) * 0.06; y = s * 0.6 + (e.state === 'charge' ? Math.abs(Math.sin(now / 35)) * 4 : 0);
+                sx = sy = s * (e.state === 'charge' ? 1.2 : 1.1);
+            }
             else if (e.type === 'deadline') {
                 if (e.state === 'lock') { rz = Math.sin(now / 14) * 0.35; y += Math.abs(Math.sin(now / 45)) * 7; }
-                else if (e.state === 'charge') { rz = -now / 60 * (Math.cos(e.aim) < 0 ? -1 : 1); sx = sy = s * 1.15; }
+                else if (e.state === 'charge') {
+                    if (move === 'roll') { ry = Math.atan2(Math.cos(e.aim), Math.sin(e.aim)); rx = 0; rz = now / 45; } // flames trail behind
+                    else rz = -now / 60 * (Math.cos(e.aim) < 0 ? -1 : 1);
+                    sx = sy = s * 1.15;
+                }
                 else rz = Math.sin(p) * 0.15;
             }
-            else if (e.emoji === '🔔') rz = Math.sin(p * 2.2) * 0.45;
-            else if (e.emoji === '💬') { const b = Math.abs(Math.sin(p)); y += b * 7; sy = s * (0.85 + b * 0.25); sx = s * (1.1 - b * 0.15); }
-            else if (e.type === 'call') { if (Math.sin(p * 0.5) > 0) rz = Math.sin(now / 18 + e.seed) * 0.3; } // vibrates in bursts
-            else if (e.type === 'meeting') { rz = Math.sin(p * 0.8) * 0.16; y += Math.abs(Math.sin(p * 0.8)) * 4; }
+            else if (move === 'swing') rz = Math.sin(p * 2.2) * 0.45;
+            else if (move === 'bounce') { const b = Math.abs(Math.sin(p)); y += b * 7; sy = s * (0.85 + b * 0.25); sx = s * (1.1 - b * 0.15); }
+            else if (move === 'leap') { const b = Math.max(0, Math.sin(p * 0.7)); y += b * 17; sy = s * (0.82 + b * 0.36); sx = s * (1.12 - b * 0.2); }
+            else if (move === 'beat') { const b = Math.abs(Math.sin(now / 1000 * Math.PI * 1.1 + (e.seed > 5 ? 0.25 : 0))) ** 0.6; y += b * 9; sy = s * (0.8 + b * 0.26); sx = s * (1.14 - b * 0.18); rz = (e.seed % 2 - 1) * 0.2; } // all on the beat
+            else if (move === 'drift') { ry = Math.sin(p * 0.35) * 0.7; y += 5 + Math.sin(p * 0.5) * 5; rz = Math.sin(p * 0.3) * 0.12; } // as if it had forgotten where it was going
+            else if (move === 'whirl') { ry = Math.sin(p * 2.2) * 0.9; x += Math.sin(p * 1.3) * 6; sy = s * (1 + 0.12 * Math.sin(p * 3)); sx = s * (1 - 0.1 * Math.sin(p * 3)); }
+            else if (move === 'shake') rz = Math.sin(now / 33 + e.seed) * 0.5 * Math.max(0, Math.sin(p * 0.6));
+            else if (move === 'flip') { ry = Math.sin(p * 0.5) > 0.55 ? (p * 2.4) % (Math.PI * 2) : 0; y += Math.sin(p) * 3; }
+            else if (move === 'stomp') { const b = Math.abs(Math.sin(p * 0.9)); y += b * 8; rz = (Math.cos(p * 0.9) > 0 ? 1 : -1) * b * 0.3; }
+            else if (move === 'gallop') { y += Math.abs(Math.sin(p * 1.5)) * 8; rx += Math.cos(p * 3) * 0.16; ry = Math.sin(p * 0.4) * 0.6; }
+            else if (move === 'fly') { y += 13 + Math.sin(p * 1.2) * 6; rz = Math.sin(now / 21 + e.seed) * 0.16; ry = Math.sin(p * 0.5) * 0.5; }
+            else if (move === 'slither') { ry = Math.sin(p) * 0.7; x += Math.sin(p) * 5; sy = s * (1 + 0.1 * Math.sin(p * 2)); }
+            else if (move === 'blare') { const b = Math.max(0, Math.sin(p * 0.5)) ** 4; sx = sy = s * (1 + 0.22 * b); rz = Math.sin(now / 24) * 0.12 * b; }
+            else if (move === 'waddle') { rz = Math.sin(p * 1.3) * 0.3; ry = Math.sin(p * 0.65) * 0.4; y += Math.abs(Math.sin(p * 1.3)) * 4; }
+            else if (move === 'buzz') { if (Math.sin(p * 0.5) > 0) rz = Math.sin(now / 18 + e.seed) * 0.3; } // vibrates in bursts
+            else if (move === 'sway') { rz = Math.sin(p * 0.8) * 0.16; y += Math.abs(Math.sin(p * 0.8)) * 4; }
             else { ry = Math.sin(p * 0.7) * 0.5; y += Math.sin(p) * 2; }
 
             this.put(this.kinds[e.emoji], x, y, z, rx, ry, rz, sx, sy, s);
             const hot = e.type === 'deadline' || e.type === 'replyall';
             this.shadow(x, z, s * 1.25, Math.max(0, y - s * 0.62));
             this.put(this.discs, x, 1, z, 0, 0, 0, e.size * 1.5, 1, e.size * 1.5, this.color.set(buffering ? '#2f5cb8' : hot ? '#ff4a2a' : '#8a3f66'));
+            if (e.state === 'charge' && (e.emoji === '☄️' || e.emoji === '🛰️')) this.flame(x, 6, z, s * 1.1, now);
             if (e.state === 'charge') this.put(this.glows, x, 2, z, 0, 0, 0, s * 2.6, 1, s * 2.6, this.color.set('#8a1c0c'));
             if (e.state === 'lock') {
                 const final = e.stateUntil - currentElapsedMs <= 250;
@@ -788,14 +1025,17 @@ class View {
         }
         if (helperPos && !this.idle) {
             const hop = Math.abs(Math.sin(now / 130)) * 12;
-            this.put(this.kinds['🙋'], helperPos.x + 10 - this.W / 2, 26 + hop, helperPos.y + 10 - this.H / 2, this.lean * 0.7, 0, Math.sin(now / 130) * 0.15, 38);
+            this.put(this.kinds[theme.helper], helperPos.x + 10 - this.W / 2, 26 + hop, helperPos.y + 10 - this.H / 2, this.lean * 0.7, 0, Math.sin(now / 130) * 0.15, 38);
             this.shadow(helperPos.x + 10 - this.W / 2, helperPos.y + 16 - this.H / 2, 42, hop);
         }
     }
 
     drawBoss(e, x, z, now) {
-        const stunned = currentElapsedMs < (e.stunnedUntil || 0);
-        this.paintBoss(DAYS[dayIndex][0], stunned);
+        const stunned = currentElapsedMs < (e.stunnedUntil || 0), still0 = stunned || currentElapsedMs < wifiUntil || REDUCED_MOTION;
+        const skin = this.bossSkin();
+        this.paintBoss(theme.days[dayIndex]?.[0] ?? '', stunned);
+        for (const [owner, { parts }] of Object.entries(this.bossSkins)) for (const part of parts) part.visible = owner === theme.key;
+        if (skin.swing) skin.swing.rotation.z = still0 ? 0 : Math.sin(now / 1000 * Math.PI * (1 + dayIndex)) * 0.55;
         const still = stunned || currentElapsedMs < wifiUntil;
         const step = still ? 0 : now / 170;
         const fall = Math.max(0, 1 - (now - e.born) / 450); // drops in from above
@@ -812,8 +1052,10 @@ class View {
         this.bossBody.position.y = 34;
         this.bossBody.scale.set(1.06 - stomp * 0.1, 0.94 + stomp * 0.1, 1);
         for (const limb of this.bossLimbs) {
+            limb.geometry = skin[limb.userData.leg ? 'leg' : 'arm'];
             const { side, leg } = limb.userData, swing = Math.sin(step) * side;
             if (leg) limb.position.set(side * 17, -8 + Math.max(0, swing) * 9, 2);
+            else if (skin.armAt) { limb.position.set(side * skin.armAt[0], skin.armAt[1] + swing * 3, skin.armAt[2]); limb.rotation.set(-0.9 + swing * 0.4, 0, side * 0.2); }
             else { limb.position.set(side * 42, 30 + swing * 6, 6); limb.rotation.set(-0.5 + swing * 0.6, 0, side * 0.55); }
         }
         this.shadow(x, z + 6, 120, fall * fall * 400 + stomp * 8);
@@ -840,9 +1082,37 @@ class View {
         this.faceTexture.needsUpdate = true;
     }
 
+    // In the right hand, wherever that is right now
+    carryTorch(now, lit) {
+        this.torch.visible = lit;
+        if (!lit) return;
+        const hand = this.hands[1];
+        hand.position.set(1.12, -0.62, 0.35);
+        hand.rotation.set(Math.PI, 0, -0.35);
+        this.torch.position.set(1.16, -0.42, 0.4);
+        this.torch.rotation.set(0.12, 0, -0.16);
+        this.player.updateMatrixWorld(true);
+        const tip = this.torch.localToWorld(new THREE.Vector3(0, 1.06, 0)), size = this.player.scale.x;
+        this.flame(tip.x, tip.y - size * 0.12, tip.z, size * 1.5, now);
+    }
+
     drawPlayer(now, rampaging) {
         this.setFace(this.idle ? '😬' : playerFace);
         const { motion, facing } = this, alive = gameRunning || this.idle;
+        this.dressPlayer(theme.key !== 'nursery' ? null : autopilot && gameRunning ? 'calm' : 'happy', alive ? 'carrier' : 'floor');
+        if (theme.key === 'nursery') {
+            const giggle = REDUCED_MOTION ? 0 : Math.max(0, 1 - (COMBO_WINDOW - (comboUntil - currentElapsedMs)) / 700);
+            if (alive) {
+                this.baby.position.y += Math.abs(Math.sin(now / 60)) * 0.16 * giggle;
+                this.baby.rotation.z = autopilot ? 0 : Math.sin(now / 110) * (0.06 + 0.22 * giggle);
+            } else { // the parent is out cold; the baby is fine, and still laughing
+                const k = Math.min(1, this.deadFor / 500), clap = Math.abs(Math.sin(now / 130)) * 4 * k;
+                this.baby.position.set(this.me.x - this.W / 2 + 30 * k, 15 + Math.sin(k * Math.PI) * 18 + clap, this.me.y - this.H / 2 + 8 * k);
+                this.baby.rotation.set(this.lean * 0.6, 0, Math.sin(now / 200) * 0.12);
+                this.baby.scale.setScalar(7);
+                this.shadow(this.me.x - this.W / 2 + 30 * k, this.me.y - this.H / 2 + 10, 22, clap);
+            }
+        }
         const x = this.me.x - this.W / 2, z = this.me.y - this.H / 2;
         const radius = rampaging ? 24 : 12;
         this.playerRadius = (this.playerRadius || 12) + (radius - (this.playerRadius || 12)) * 0.2;
@@ -883,10 +1153,18 @@ class View {
             hand.rotation.set(up ? Math.PI : -swing * 0.6, 0, side * (up ? -0.5 : 0.35));
         }
 
+        this.carryTorch(now, !!this.set.torch && alive);
+        this.carryPack(rampaging ? 1 : coffee / COFFEE_FULL, !!this.set.pack);
+        if (theme.cart && alive && !up) for (const hand of this.hands) { // on the handles
+            const { side } = hand.userData, s = Math.sin(this.riderYaw), k = Math.cos(this.riderYaw);
+            hand.position.set(side * 0.62 * k + s * 0.95, -1.12, -side * 0.62 * s + k * 0.95);
+            hand.rotation.set(-1.3 * k, 0, 1.3 * s);
+        }
         const safe = currentElapsedMs < invincibleUntil || isDashing;
         this.lamp.color.copy(this.tint);
         this.lamp.position.set(x, 130, z - 30);
         this.lamp.intensity = 170 + Heart.pulse * 200 * Heart.stress();
+        if (this.set.torch) { this.lamp.color.lerp(COFFEE, 0.75); this.lamp.intensity += 210 + 40 * Math.sin(now / 70); }
         if (rampaging) this.put(this.glows, x, 2, z, 0, 0, 0, 150 + Heart.pulse * 30, 1, 150 + Heart.pulse * 30, this.color.set('#9a4a08'));
         this.put(this.discs, x, 1.2, z, 0, 0, 0, safe ? 58 : 17, 1, safe ? 58 : 17, this.color.set(safe ? '#36d6ff' : '#ffffff'));
 

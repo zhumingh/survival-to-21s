@@ -1,11 +1,17 @@
 // Written by Ken Zhu (zhumingh@gmail.com) with the power of Claude Code
+const path = require('path');
+try { process.loadEnvFile(path.join(__dirname, '.env')); } catch (_) { /* no .env: settings come from the host */ }
+
+const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
-const path = require('path');
+const DbSessions = require('./sessions');
+const payments = require('./payments');
 
 const app = express();
+app.set('trust proxy', 1); // the host's proxy ends HTTPS; needed to know that cookies may be marked secure
 const dbPath = process.env.DB_PATH || path.join(__dirname, 'game.db');
 const db = new Database(dbPath);
 
@@ -33,14 +39,27 @@ try { db.exec(`ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`); } 
 // Safe migration: add google_id column for OAuth users
 try { db.exec(`ALTER TABLE users ADD COLUMN google_id TEXT`); } catch (_) {}
 
-app.use(express.json());
+app.use(express.json({ verify: (req, _res, body) => { req.rawBody = body; } })); // PayPal signs the raw text of its webhooks
+if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET is not set: everybody is signed out at each restart (see .env.example)');
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'dodge-game-secret-key',
+  store: new DbSessions(db),
+  secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
-  cookie: { maxAge: 7 * 24 * 60 * 60 * 1000 }
+  cookie: { maxAge: 7 * 24 * 60 * 60 * 1000, sameSite: 'lax', secure: 'auto' }
 }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// A fresh session id at every sign-in, so an id planted beforehand is worthless
+function signIn(req, user) {
+  return new Promise((resolve, reject) => req.session.regenerate(err => {
+    if (err) return reject(err);
+    req.session.userId   = user.id;
+    req.session.username = user.username;
+    req.session.country  = user.country || '';
+    resolve();
+  }));
+}
 
 function requireAuth(req, res, next) {
   if (!req.session.userId) return res.status(401).json({ error: 'Not authenticated' });
@@ -65,9 +84,7 @@ app.post('/api/auth/register', async (req, res) => {
   try {
     const hash = await bcrypt.hash(password, 10);
     const result = db.prepare('INSERT INTO users (username, password_hash, country, email) VALUES (?, ?, ?, ?)').run(name, hash, countryCode, emailVal);
-    req.session.userId = result.lastInsertRowid;
-    req.session.username = name;
-    req.session.country  = countryCode;
+    await signIn(req, { id: result.lastInsertRowid, username: name, country: countryCode });
     res.json({ success: true, username: name, country: countryCode });
   } catch (err) {
     if (err.message.includes('UNIQUE')) return res.status(409).json({ error: 'Username already taken' });
@@ -85,9 +102,7 @@ app.post('/api/auth/login', async (req, res) => {
   const valid = await bcrypt.compare(password, user.password_hash);
   if (!valid) return res.status(401).json({ error: 'Invalid username or password' });
 
-  req.session.userId  = user.id;
-  req.session.username = user.username;
-  req.session.country  = user.country || '';
+  await signIn(req, user);
   res.json({ success: true, username: user.username, country: user.country || '' });
 });
 
@@ -219,9 +234,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
       user = db.prepare('SELECT * FROM users WHERE id = ?').get(result.lastInsertRowid);
     }
 
-    req.session.userId   = user.id;
-    req.session.username = user.username;
-    req.session.country  = user.country || '';
+    await signIn(req, user);
     res.redirect('/');
   } catch (err) {
     console.error('Google OAuth error:', err);
@@ -229,5 +242,8 @@ app.get('/api/auth/google/callback', async (req, res) => {
   }
 });
 
+payments(app, db, requireAuth);
+
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}`));
+// HOST limits who can connect: the Mac app (desktop/) listens to its own Mac only
+module.exports = app.listen(PORT, process.env.HOST, () => console.log(`Server running at http://localhost:${PORT}`));

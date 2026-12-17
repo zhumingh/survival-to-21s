@@ -41,11 +41,11 @@ export function model(parts, floorShade = 0.62) {
 export const box  = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 export const soft = (w, h, d, radius = 0.08, segments = 2) => new THREE.RoundedBoxGeometry(w, h, d, segments, radius);
 export const ball = (r, detail = 12) => new THREE.SphereGeometry(r, detail, Math.ceil(detail * 0.7));
-const tube  = (top, bottom, h, sides = 16) => new THREE.CylinderGeometry(top, bottom, h, sides);
-const hoop  = (r, thickness, sides = 8, around = 20, arc = Math.PI * 2) => new THREE.TorusGeometry(r, thickness, sides, around, arc);
-const pill  = (r, length) => new THREE.CapsuleGeometry(r, length, 3, 10);
-const FRONT = [Math.PI / 2, 0, 0]; // turns a cylinder to face +z
-const FLAT  = [Math.PI / 2, 0, 0]; // lays a hoop on the ground
+export const tube  = (top, bottom, h, sides = 16) => new THREE.CylinderGeometry(top, bottom, h, sides);
+export const hoop  = (r, thickness, sides = 8, around = 20, arc = Math.PI * 2) => new THREE.TorusGeometry(r, thickness, sides, around, arc);
+export const pill  = (r, length) => new THREE.CapsuleGeometry(r, length, 3, 10);
+export const FRONT = [Math.PI / 2, 0, 0]; // turns a cylinder to face +z
+export const FLAT  = [Math.PI / 2, 0, 0]; // lays a hoop on the ground
 
 // Triangles given as corner points, visible from both sides
 function sheet(...triangles) {
@@ -57,7 +57,7 @@ function sheet(...triangles) {
 }
 
 // A flat plate cut to a convex outline (counter-clockwise)
-function plate(outline, depth) {
+export function plate(outline, depth) {
     const h = depth / 2, v = [];
     for (let i = 1; i < outline.length - 1; i++) {
         const [a, b, c] = [outline[0], outline[i], outline[i + 1]];
@@ -73,8 +73,11 @@ function plate(outline, depth) {
     return g;
 }
 
-// Everything in this office is angry
-function angryEyes(y, z, s = 1, gap = 0.2) {
+// Everything in this office is angry. Except in level 7, where everything comes back without a face
+let blank = false;
+export const faceless = make => () => { blank = true; try { return make(); } finally { blank = false; } };
+export function angryEyes(y, z, s = 1, gap = 0.2) {
+    if (blank) return [];
     return [-1, 1].flatMap(side => [
         part(ball(0.15 * s, 12), '#ffffff', [side * gap, y, z], [0, 0, 0], [1, 1, 0.6]),
         part(ball(0.08 * s, 10), '#14101c', [side * gap * 0.85, y - 0.015, z + 0.065 * s], [0, 0, 0], [1, 1, 0.55]),
@@ -171,10 +174,10 @@ export const MODELS = {
 };
 
 // ===== PLAYER (head radius is 1) =====
-export const playerHead = () => model([
+export const playerHead = (hair = '#5b3413') => model([
     part(ball(1, 36), '#ffdc1f'),
     // Three hairs, doing their best
-    ...[-0.35, 0, 0.35].map(a => part(pill(0.05, 0.3), '#5b3413', [Math.sin(a) * 0.3, 1.08, -0.05], [-0.2, 0, -a * 1.6]))
+    ...[-0.35, 0, 0.35].map(a => part(pill(0.05, 0.3), hair, [Math.sin(a) * 0.3, 1.08, -0.05], [-0.2, 0, -a * 1.6]))
 ], 0.8);
 
 export const playerBody = () => model([
@@ -189,10 +192,10 @@ export const playerBody = () => model([
     part(soft(0.95, 0.4, 0.7, 0.16), '#22305c', [0, -1.76, -0.1])
 ], 0.85);
 
-export const playerHand = () => model([
+export const playerHand = (sleeve = '#2d4a8f', cuff = '#ffffff') => model([
     part(ball(0.25, 12), '#ffdc1f'),
-    part(tube(0.2, 0.25, 0.14, 12), '#ffffff', [0, 0.2, 0]),
-    part(tube(0.25, 0.28, 0.16, 12), '#2d4a8f', [0, 0.32, 0])
+    part(tube(0.2, 0.25, 0.14, 12), cuff, [0, 0.2, 0]),
+    part(tube(0.25, 0.28, 0.16, 12), sleeve, [0, 0.32, 0])
 ], 0.9);
 
 export const playerShoe = () => model([
@@ -216,6 +219,62 @@ export const bossLeg = () => model([
     part(soft(17, 11, 25, 5, 3), '#2a1218', [0, -7, 4]),
     part(soft(18, 4, 27, 2, 1), '#0f070a', [0, -12, 4])
 ], 0.85);
+
+// ===== HOME (for the ending; the same house as in the drawing on the phone) =====
+export const DOOR = { w: 50, h: 86 };
+export const house = () => {
+    const wall = '#e9d3b0', trim = '#8a5a3a', { w, h } = DOOR;
+    return model([
+        part(box(150, 150, 30), wall, [-w / 2 - 75, 75, -15]),
+        part(box(60, 150, 30), wall, [w / 2 + 30, 75, -15]),
+        part(box(90, 46, 30), wall, [w / 2 + 105, 23, -15]),
+        part(box(90, 44, 30), wall, [w / 2 + 105, 128, -15]),
+        part(box(60, 150, 30), wall, [w / 2 + 180, 75, -15]),
+        part(box(w, 150 - h, 30), wall, [0, h + (150 - h) / 2, -15]),
+        ...[-1, 1].map(side => part(box(5, h + 4, 8), trim, [side * (w / 2 + 2), h / 2 + 2, 1])),
+        part(box(w + 14, 6, 9), trim, [0, h + 4, 1]),
+        ...[46, 106].map(y => part(box(98, 5, 8), trim, [w / 2 + 105, y, 1])),
+        ...[-45, 0, 45].map(x => part(box(4, 60, 6), trim, [w / 2 + 105 + x, 76, 0])),
+        part(box(90, 3, 5), trim, [w / 2 + 105, 78, 0]),
+        part(soft(430, 12, 70, 4), '#c9483f', [30, 154, -4], [0.5, 0, 0]),
+        part(soft(430, 12, 120, 4), '#b53c35', [30, 190, -62], [0.75, 0, 0]),
+        part(soft(84, 7, 40, 2), '#8d8798', [0, 2.5, 18]),
+        part(soft(44, 1.6, 20, 0.6, 1), '#7a4a3a', [0, 6.8, 20]),
+        ...[46, 76, 108, 142, 178].map((z, i) => part(tube(17, 18, 2, 9), '#77728a', [Math.sin(i * 2) * 9, 1, z + 16])),
+        ...plant(-60, 0, 8, 0.85), ...plant(84, 0, 12, 0.8),
+        ...Array.from({ length: 9 }, (_, i) => part(ball(17 + i % 3 * 4, 10), ['#2c6b46', '#357a50', '#24593b'][i % 3], [-100 - i * 22, 11, 14 + i % 2 * 8])),
+        ...Array.from({ length: 5 }, (_, i) => part(ball(15 + i % 3 * 4, 10), ['#2c6b46', '#357a50', '#24593b'][i % 3], [100 + i * 24, 10, 16 + i % 2 * 8])),
+        part(soft(8, 14, 8, 2), '#3b3142', [-w / 2 - 14, h - 2, 5])
+    ], 0.7);
+};
+export const houseDoor = () => model([
+    part(soft(DOOR.w, DOOR.h, 4, 1.5), '#3f7f8c', [DOOR.w / 2, DOOR.h / 2, 0]),
+    ...[24, 62].map(y => part(soft(DOOR.w - 16, 28, 2, 1), '#4b93a1', [DOOR.w / 2, y, 2])),
+    part(ball(2.6, 10), '#ffd166', [DOOR.w - 6, 42, 4])
+], 0.8);
+// The street behind: dark neighbors. Their windows are separate, because they glow
+export const street = () => model(Array.from({ length: 9 }, (_, i) => {
+    const x = (i - 4) * 190, h = 110 + (i * 53 % 60);
+    return [part(box(130, h, 80), '#191b33', [x, h / 2, 560]), part(new THREE.ConeGeometry(108, 60, 4), '#14162b', [x, h + 30, 560], [0, Math.PI / 4, 0])];
+}).flat(), 0.6);
+
+// The child, head radius 1 like the player. Arms are separate so they can be thrown up
+// mood: 'smile' or 'flat'
+export const child = (shirt = '#ff7d7d', mood = 'smile') => model([
+    part(ball(1, 30), '#ffdc1f'),
+    ...[-0.35, 0, 0.35].map(a => part(pill(0.055, 0.26), '#5b3413', [Math.sin(a) * 0.3, 1.06, -0.05], [-0.2, 0, -a * 1.6])),
+    ...[-1, 1].flatMap(side => [
+        part(ball(0.15, 12), '#21140a', [side * 0.34, 0.06, 0.9], [0, 0, 0], [1, 1.25, 0.5]),
+        part(ball(0.05, 8), '#ffffff', [side * 0.34 + 0.05, 0.14, 0.98]),
+        part(ball(0.17, 12), '#ff9a5c', [side * 0.6, -0.2, 0.74], [0, side * 0.7, 0], [1, 0.7, 0.25]),
+        part(soft(0.36, 0.24, 0.5, 0.11, 2), '#ffffff', [side * 0.28, -2.02, 0.08])
+    ]),
+    mood === 'smile' ? part(hoop(0.26, 0.05, 6, 14, Math.PI), '#4a1f10', [0, -0.16, 0.95], [-0.2, 0, Math.PI]) : part(hoop(0.2, 0.045, 6, 12, 1.7), '#4a1f10', [0, -0.5, 0.88], [0.35, 0, 0.72]),
+    ...(mood === 'smile' ? [] : [-1, 1].map(side => part(soft(0.3, 0.07, 0.08, 0.03, 1), '#5b3413', [side * 0.36, 0.42, 0.86], [-0.4, side * 0.3, side * -0.3]))),
+    part(soft(1.05, 1.1, 0.72, 0.32, 4), shirt, [0, -1.38, -0.05]),
+    ...[-0.2, 0.2].map(x => part(ball(0.07, 8), '#ffffff', [x * 0, -1.2 - x, 0.32]))
+], 0.85);
+export const childArm = (shirt = '#ff7d7d') => model([part(pill(0.15, 0.5), shirt, [0, 0.35, 0]), part(ball(0.2, 12), '#ffdc1f', [0, 0.78, 0])], 0.95);
 
 // ===== TEXTURES =====
 export function canvasTexture(width, height, draw) {
@@ -302,7 +361,7 @@ const screenTexture = () => canvasTexture(SCREEN_W * SCREENS, SCREEN_H, c => {
 // ===== OFFICE =====
 const MONITOR = { y: 62, z: -13, tilt: -0.22 };
 
-function desk(i) {
+export function desk(i) {
     const parts = [
         part(soft(128, 6, 58, 2.5), '#7d5138', [0, 34, 0]),
         part(box(122, 3, 52), '#332018', [0, 30, 0]),
@@ -365,7 +424,7 @@ export const coworker = ({ shirt, hair, skin }) => model([
     part(ball(2, 8), '#7a2e2a', [0, 61, 10.2], [0, 0, 0], [1, 1.2, 0.6])
 ], 0.6);
 
-function plant(x, y, z, s) {
+export function plant(x, y, z, s) {
     const leaves = Array.from({ length: 11 }, (_, i) => {
         const a = i * 2.4, up = 0.35 + (i % 4) * 0.28, reach = 13 + (i % 3) * 5;
         return part(ball(10, 10), ['#2f9e5b', '#3dbb6e', '#24804a'][i % 3],
@@ -380,7 +439,7 @@ function plant(x, y, z, s) {
     ];
 }
 
-const waterCooler = () => model([
+export const waterCooler = () => model([
     part(soft(30, 54, 28, 4), '#dfe5f0', [0, 27, 0]),
     part(soft(20, 12, 3, 1.5, 1), '#49526b', [0, 40, 14]),
     part(ball(2, 8), '#ff5c5c', [-4, 40, 16]),
@@ -391,7 +450,7 @@ const waterCooler = () => model([
 ], 0.55);
 
 // A textured rectangle lying flat, or standing up when `upright`
-function quad(w, d, color, { cell, upright } = {}) {
+export function quad(w, d, color, { cell, upright } = {}) {
     const g = new THREE.PlaneGeometry(w, d).toNonIndexed();
     if (!upright) g.rotateX(-Math.PI / 2);
     if (cell !== undefined) {
@@ -416,7 +475,7 @@ export function buildOffice(W, H, dot, material) {
         place(solid, desks[cell], x, 0, z, turn);
         const [cx, cz] = at(-4 + (i * 37 % 20), 40);
         const taken = i % 3 !== 1;
-        if (taken) seats.push({ x: cx, z: cz, turn });
+        if (taken) seats.push({ x: cx, z: cz, turn, desk: i, here: 1 });
         place(solid, chairs[i % 3], cx, 0, cz, turn + (taken ? 0 : Math.sin(i * 5) * 0.7));
         place(screens, quad(49, 30, '#ffffff', { cell, upright: true }).rotateX(MONITOR.tilt).translate(0, MONITOR.y + 0.5, MONITOR.z + 2.4), x, 0, z, turn);
         place(glows, quad(110, 60, SCREEN_GLOW[cell]), ...[at(0, 8)].flatMap(([a, b]) => [a, 38.5, b]), turn);
@@ -447,9 +506,14 @@ export function buildOffice(W, H, dot, material) {
         return m;
     };
     add(solid, material, 0);
+    // The order in which people stop being needed: no pattern anyone could point at
+    [...seats].sort((a, b) => Math.sin(a.desk * 12.9) - Math.sin(b.desk * 12.9)).forEach((seat, rank) => { seat.rank = rank; });
     group.userData.seats = seats;
-    group.userData.screens = add(screens, new THREE.MeshBasicMaterial({ map: screenTexture(), toneMapped: false }), 0);
+    group.userData.screens = add(screens, new THREE.MeshBasicMaterial({ map: screenTexture(), vertexColors: true, toneMapped: false }), 0);
     add(shadows, new THREE.MeshBasicMaterial({ ...flat, opacity: 0.75 }), 1);
+    const lightsOf = mesh => ({ mesh, full: mesh.geometry.attributes.color.array.slice() });
+    const screenMesh = group.children[1];
     group.userData.glows = add(glows, new THREE.MeshBasicMaterial({ ...flat, opacity: 0.4, blending: THREE.AdditiveBlending, toneMapped: false }), 2);
+    group.userData.deskLights = [{ ...lightsOf(screenMesh), perDesk: 6 }, { ...lightsOf(group.children[3]), perDesk: 12 }];
     return group;
 }

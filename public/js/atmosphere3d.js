@@ -2,6 +2,7 @@
 // air, and the final "film" pass (bloom, vignette, grain). Driven by Sky (sky.js).
 
 import * as THREE from './vendor/three.min.js';
+import { BACKDROPS } from './backdrops.js';
 
 // Shared by every shader that the window light touches, so they always agree
 export const air = {
@@ -10,6 +11,8 @@ export const air = {
     uBeamDir: { value: new THREE.Vector3() }, // toward the window, in view space
     uRain:  { value: 0 },
     uTime:  { value: 0 },
+    uRoom:  { value: 1 },                    // the room number of the set that is standing (theme.room)
+    uDream: { value: 0 },                    // how much of the imagined part of a set is there (level 3: the stadium; level 5: the city to come)
     uHdr:   { value: 1 }                     // how far lamps may exceed white; the film pass turns that into glow
 };
 
@@ -17,7 +20,7 @@ export const air = {
 export const AIR_GLSL = `
     uniform vec2 uHalf;
     uniform vec3 uBeam;
-    uniform float uRain, uTime;
+    uniform float uRain, uTime, uRoom, uDream;
     float hash(vec2 p) {
         p = fract(p * vec2(0.1234, 0.3571));
         p += dot(p, p + 45.32);
@@ -41,6 +44,25 @@ export const AIR_GLSL = `
     // Where a point in the air sits in the beams: follow the light down to the floor
     float beams(vec3 p, float blur) {
         vec2 hit = p.xz + p.y * vec2(-0.5, 0.9);
+        if (uRoom > 2.5 && uRoom < 3.5) // an open sky: cloud shadows drift across the grass
+            return 0.6 * smoothstep(0.34, 0.60 + blur, noise(hit / 380.0 + vec2(uTime * 0.045, uTime * 0.02)));
+        if (uRoom > 5.5 && uRoom < 6.5) { // a party: three spotlights wandering over the floor
+            float spots = 0.0;
+            for (int i = 0; i < 3; i++) {
+                float k = float(i) * 2.1;
+                vec2 at = uHalf * vec2(sin(uTime * 0.55 + k * 1.7), cos(uTime * 0.43 + k)) * vec2(0.72, 0.66);
+                spots += smoothstep(128.0 + 60.0 * blur, 88.0 - 60.0 * blur, length((hit - at) * vec2(1.0, 1.15)));
+            }
+            return min(spots, 1.6);
+        }
+        if (uRoom > 8.5) // dust blowing past the sun
+            return 0.75 * smoothstep(0.30, 0.66 + blur, noise(hit * mat2(0.94, 0.34, -0.34, 0.94) / vec2(460.0, 150.0) + vec2(uTime * 0.16, 0.0)));
+        if (uRoom > 4.5 && uRoom < 5.5) { // light falling through leaves
+            vec2 sway = vec2(sin(uTime * 0.5), cos(uTime * 0.37)) * 0.12;
+            mat2 turn = mat2(0.80, 0.60, -0.60, 0.80); // each octave turned, so no grid shows
+            float leaves = noise(hit / 74.0 + sway) * 0.58 + noise(turn * hit / 27.0 - sway) * 0.42;
+            return 1.25 * smoothstep(0.43, 0.80, leaves) * smoothstep(0.25, 0.75, noise(turn * hit / 260.0 + 4.0));
+        }
         return pane(hit, vec2(-uHalf.x * 0.42, 0.0), blur) + pane(hit, vec2(uHalf.x * 0.42, 0.0), blur);
     }`;
 
@@ -53,14 +75,12 @@ const vertexWorld = `
     }`;
 
 // ===== WINDOW WALL =====
-const wallMaterial = new THREE.ShaderMaterial({
-    uniforms: {
+const wallUniforms = {
         ...air,
         uTop: { value: new THREE.Color() }, uLow: { value: new THREE.Color() }, uDiscColor: { value: new THREE.Color() },
         uDisc: { value: 0.5 }, uCity: { value: 1 }, uLightning: { value: 0 }, uStrikeAt: { value: 0.5 }, uEye: { value: 0 }
-    },
-    vertexShader: vertexWorld,
-    fragmentShader: `
+};
+const wallShader = `
         varying vec3 vPos;
         uniform vec3 uTop, uLow, uDiscColor;
         uniform float uDisc, uCity, uLightning, uStrikeAt, uEye, uHdr;
@@ -108,6 +128,19 @@ const wallMaterial = new THREE.ShaderMaterial({
             float bolt = uHalf.x * (uStrikeAt * 2.0 - 1.0) + (noise(vec2(view.y / 34.0, uStrikeAt * 90.0)) - 0.5) * 90.0 + (noise(vec2(view.y / 9.0, uStrikeAt * 50.0)) - 0.5) * 22.0;
             col += uLightning * (vec3(0.35, 0.42, 0.62) * (0.3 + cloud) + vec3(0.8, 0.9, 1.0) * 3.0 * exp(-abs(view.x - bolt) / 1.6) * step(90.0, view.y));
 
+            #if ROOM == 3
+                #include <stadium>
+            #elif ROOM == 5
+                #include <forest>
+            #elif ROOM == 6
+                #include <marquee>
+            #elif ROOM == 7
+                #include <corridor>
+            #elif ROOM == 8
+                #include <quiet>
+            #elif ROOM == 9
+                #include <wasteland>
+            #else
             vec4 far = towers(view + vec2(40.0, 0.0), 46.0, 95.0, 130.0, 11.0, 1.0);
             vec4 near = towers(view * vec2(1.0, 1.0), 78.0, 60.0, 105.0, 29.0, 0.45);
             col = mix(col, far.rgb, far.a * 0.92);
@@ -120,10 +153,44 @@ const wallMaterial = new THREE.ShaderMaterial({
             float rail = max(smoothstep(44.0, 43.0, p.y), max(smoothstep(462.0, 463.0, p.y), smoothstep(2.6, 1.8, abs(p.y - 300.0))));
             float frame = max(post, rail);
             vec3 metal = vec3(0.010, 0.012, 0.024) + uLow * 0.05 * smoothstep(95.0, 89.0, bay) + uBeam * 0.15;
+            vec3 outside = col;
             col = mix(col * 0.95, metal, frame);
+
+            #if ROOM == 2 // the nursery has wallpaper and two big windows instead of a glass front
+            {
+                float middle = min(uHalf.x * 0.5, 330.0);
+                vec2 w = vec2(abs(abs(p.x) - middle), abs(p.y - 205.0));
+                vec2 size = vec2(min(uHalf.x * 0.3, 118.0), 112.0);
+                float open = step(w.x, size.x) * step(w.y, size.y);
+                float bars = max(step(w.x, 2.6), step(w.y, 2.6)) * open;
+                float trim = step(w.x, size.x + 11.0) * step(w.y, size.y + 11.0) * (1.0 - open);
+                float sill = step(w.x, size.x + 20.0) * step(abs(p.y - (205.0 - size.y - 13.0)), 4.5);
+                vec2 cell = p / 64.0 + vec2(0.5 * mod(floor(p.y / 64.0), 2.0), 0.0);
+                vec2 f = fract(cell) - 0.5;
+                float id = hash(floor(cell));
+                float a = atan(f.y, f.x) + id * 6.0;
+                float star = smoothstep(0.02, -0.01, length(f) - (0.075 + 0.07 * id) * (1.0 + 0.32 * cos(a * 5.0)));
+                vec3 light = uLow * 0.55 + uTop * 0.35 + uBeam * 0.9;
+                vec3 paper = light * mix(vec3(0.34, 0.40, 0.66), vec3(0.95, 0.80, 0.45), star * step(0.45, id));
+                paper = mix(light * vec3(0.62, 0.62, 0.66) * (0.8 + 0.2 * smoothstep(0.03, 0.08, abs(fract(p.x / 34.0) - 0.5))), paper, step(104.0, p.y));
+                paper *= mix(1.0, 0.45, smoothstep(1.9, 4.2, p.y / 110.0)) * (0.8 + 0.5 * exp(-length(w / 260.0)));
+                vec3 white = light * vec3(1.25, 1.22, 1.3);
+                paper = mix(paper, white, max(max(trim, sill), step(abs(p.y - 104.0), 3.5)));
+                col = mix(paper, mix(outside, white * 0.8, bars), open);
+            }
+            #elif ROOM == 4
+                #include <shopfront>
+            #endif
+            #endif
             gl_FragColor = vec4(col, 1.0);
             #include <colorspace_fragment>
-        }`
+        }`;
+
+// One material per level: each compiles only its own backdrop
+const walls = {};
+const wallFor = room => walls[room] ??= new THREE.ShaderMaterial({
+    uniforms: wallUniforms, vertexShader: vertexWorld, defines: { ROOM: room },
+    fragmentShader: wallShader.replace(/#include <(\w+)>/g, (line, name) => BACKDROPS[name] || line)
 });
 
 // ===== LIGHT SHAFTS: a few slices through the beams, stacked in the air =====
@@ -144,9 +211,9 @@ const shaftMaterial = new THREE.ShaderMaterial({
 });
 
 // Everything whose size follows the arena
-export function buildAtmosphere(W, H) {
+export function buildAtmosphere(W, H, room) {
     const group = new THREE.Group();
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(W + 3200, 500).translate(0, 250, 0), wallMaterial);
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(W + 3200, 500).translate(0, 250, 0), wallFor(room));
     wall.position.z = -H / 2 - 175;
     const slices = new THREE.Mesh(THREE.mergeGeometries([30, 72, 114, 156].map(y =>
         new THREE.PlaneGeometry(W + 300, H + 420).rotateX(-Math.PI / 2).translate(60, y, -90))), shaftMaterial);
@@ -160,7 +227,7 @@ const set = (uniform, [r, g, b], k = 1) => uniform.value.setRGB(r * k, g * k, b 
 const beamDir = new THREE.Vector3(0.43, 0.62, -0.65).normalize();
 
 export function updateAtmosphere(sky, camera, time) {
-    const u = wallMaterial.uniforms, { now, lightning } = sky;
+    const u = wallUniforms, { now, lightning } = sky;
     set(u.uTop, now.top);
     set(u.uLow, now.low);
     set(u.uDiscColor, now.discColor);

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Purchases, refunds and privacy | Survival to 21s</title>
+    <style>
+        @font-face { font-family: 'Fredoka'; src: url('fonts/fredoka.woff2') format('woff2'); font-weight: 300 700; }
+        body { margin: 0; background: #11122a; color: #dfe4fb; font: 400 17px/1.65 'Fredoka', Arial, sans-serif; }
+        main { max-width: 640px; margin: 0 auto; padding: 48px 22px 80px; }
+        h1 { margin: 0 0 8px; color: #ffe2ad; font-size: 32px; line-height: 1.2; }
+        h2 { margin: 34px 0 6px; color: #fff; font-size: 21px; }
+        a { color: #9fdcff; }
+        p { margin: 8px 0; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Purchases, refunds and privacy</h1>
+    <p>Sold by <b data-shop="seller">the operator of this site</b>.</p>
+
+    <h2>What you are buying</h2>
+    <p>Each purchase lets one account start one level of Survival to 21s directly, as often as you like. It is a one-time payment of <b data-shop="price">$4.99 USD</b> per level, not a subscription. Every level can also be reached for free by playing through the ones before it, and stays open to you once you have got there with your own running (the in-game AI doing less than a tenth of the level before).</p>
+
+    <h2>Delivery</h2>
+    <p>The level unlocks on your account as soon as PayPal confirms the payment, usually within seconds. Some payments take longer to clear; the level then unlocks by itself.</p>
+
+    <h2>Refunds</h2>
+    <p data-shop="refunds">Write to us about refunds.</p>
+    <p>After a refund the level can no longer be started directly, unless you have also reached it by playing. This doesn’t limit the rights you have as a consumer under the law of your country.</p>
+
+    <h2>Payment and your data</h2>
+    <p>PayPal handles the payment. We never see your card number or your PayPal password. We store which level your account bought, the amount, the date and PayPal’s reference numbers, because we need them to give you access and to handle refunds.</p>
+
+    <h2>Questions</h2>
+    <p data-shop="support">Contact details will appear here before sales open.</p>
+    <p><a href="/">Back to the game</a></p>
+</main>
+<script>
+    fetch('/api/shop').then(res => res.json()).then(({ seller, support, refundDays, price, currency }) => {
+        const set = (name, text) => { document.querySelector(`[data-shop="${name}"]`).textContent = text; };
+        if (seller) set('seller', seller);
+        set('price', `$${price} ${currency}`);
+        if (refundDays && support) set('refunds', `Not what you hoped for? Write to ${support} within ${refundDays} days of buying, with your username, and we refund you through PayPal.`);
+        if (support) set('support', `Write to ${support}. Please include your username.`);
+    });
+</script>
+</body>
+</html>

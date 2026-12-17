@@ -9,6 +9,7 @@ const pick =list => list[Math.floor(Math.random() * list.length)];
 const LINES = {
     graze: ['PHEW!', 'NOPE!', 'EXCUSE ME!', 'NOT TODAY!', 'PERSONAL SPACE!', 'SO CLOSE!', 'RUDE!', 'MISSED ME!'],
     bowled: ['DECLINED', 'UNSUBSCRIBED', 'MUTED', 'ARCHIVED', 'LEFT ON READ', 'BLOCKED', 'MARKED AS SPAM'],
+    replied: ['REPLIED ✓', 'DONE ✓', 'HANDLED ✓', 'SCHEDULED ✓', 'SUMMARIZED ✓'],
     chatter: {
         email:    ['Per my last email…', 'Just circling back!', 'Gentle reminder :)', 'Thoughts?', 'Kind regards.', 'Bumping this!'],
         call:     ['Got 5 minutes?', 'Can you hear me?', 'You\'re on mute!', 'Is now a good time?'],
@@ -188,18 +189,22 @@ const Heart = {
 
     reset() { this.bpm = this.peak = 70; this.phase = this.pulse = 0; this.trace = []; },
 
-    update(dt, danger) {
+    // quiet: nobody is living this moment (autopilot), so the trace goes flat and nothing thumps
+    update(dt, danger, quiet = false) {
+        if (quiet) danger = 0;
+        this.quiet = quiet;
         const target = 70 + 100 * danger; // 170 max keeps the flash under 3 per second
         this.bpm += (target - this.bpm) * Math.min(1, dt / (target > this.bpm ? 250 : 1400));
         this.peak = Math.max(this.peak, this.bpm);
         this.phase += dt * this.bpm / 60000;
+        if (quiet) this.phase = this.pulse = 0;
         if (this.phase >= 1) {
             this.phase %= 1;
             this.pulse = 1;
             Sfx.thump(this.stress());
         }
         this.pulse = Math.max(0, this.pulse - dt / 320);
-        this.trace.push(this.wave(this.phase));
+        this.trace.push(quiet ? 0 : this.wave(this.phase));
         if (this.trace.length > 110) this.trace.shift();
     },
 
@@ -223,7 +228,7 @@ const Heart = {
 
         const canvas = document.getElementById('ecg');
         const ctx = canvas.getContext('2d');
-        const color = s < 0.35 ? '#3dff8f' : s < 0.7 ? '#ffd23d' : '#ff4b4b';
+        const color = this.quiet ? '#8fa6c8' : s < 0.35 ? '#3dff8f' : s < 0.7 ? '#ffd23d' : '#ff4b4b';
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         // The trace fades out toward the past and ends in a bright dot
         const point = (v, i) => [i * (canvas.width - 8) / 110, canvas.height * (0.68 - v * 0.55)];
@@ -244,7 +249,7 @@ const Heart = {
         }
 
         const label = document.getElementById('bpm');
-        label.textContent = `♥ ${Math.round(this.bpm)}`;
+        label.textContent = this.quiet ? '♥ —' : `♥ ${Math.round(this.bpm)}`;
         label.style.color = color;
     }
 };
@@ -271,7 +276,28 @@ const Sfx = {
         this.tone('triangle', 120, 45, 0.13, v);
         this.tone('triangle', 95, 40, 0.15, v * 0.7, 0.14);
     },
-    graze(combo) { const f = 420 * Math.pow(1.06, Math.min(combo, 16)); this.tone('square', f, f * 1.5, 0.07, 0.16); },
+    giggle(combo) { // three quick rising chirps, higher with every near miss
+        const f = 620 * Math.pow(1.04, Math.min(combo, 14));
+        [0, 0.08, 0.15].forEach((at, i) => this.tone('sine', f * (1 + i * 0.12), f * (1.35 + i * 0.12), 0.07, 0.22, at));
+    },
+    note(pitch) { // level 4: a struck string, in tune with the film's lullaby
+        const f = 65.41 * 2 ** (pitch / 12);
+        this.tone('triangle', f, f, 0.9, 0.42);
+        this.tone('sine', f * 2, f * 2, 0.5, 0.16);
+    },
+    graze(combo) {
+        const step = Math.min(combo, 12);
+        const key = theme.key;
+        if (key === 'nursery') return this.giggle(combo);
+        if (key === 'sunday') { this.tone('triangle', 190, 70, 0.09, 0.8); this.tone('square', 660 + 40 * step, 880 + 40 * step, 0.08, 0.1, 0.05); return; } // a touch of the ball
+        if (key === 'wedding') { for (const f of [1760, 2637]) this.tone('sine', f * (1 + step * 0.02), f * (1 + step * 0.02), 0.35, 0.12); return; } // two glasses
+        if (key === 'ward') { [0, 0.11, 0.22].forEach((at, i) => this.tone('triangle', 170 + step * 5 - i * 12, 120, 0.09, 0.55, at)); return; } // he laughs: ha, ha, ha
+        if (key === 'memory') { this.note([52, 55, 59, 60, 64, 67][combo % 6]); return; }
+        if (key === 'desert') { this.tone('square', 520 + step * 40, 780 + step * 40, 0.06, 0.1); this.tone('square', 1040 + step * 40, 1040 + step * 40, 0.05, 0.07, 0.08); return; } // a small machine, waking
+        if (key === 'forest') { this.tone('triangle', 110, 70, 0.22, 0.9); this.tone('sine', 520 + 30 * step, 780 + 30 * step, 0.16, 0.14, 0.04); return; } // a drum, and breath
+        const f = 420 * Math.pow(1.06, Math.min(combo, 16));
+        this.tone('square', f, f * 1.5, 0.07, 0.16);
+    },
     thunder(delay) { // a crack, then a long roll; the later it comes, the duller it is
         if (!audioCtx || musicMuted || !Ambience.noise) return;
         const t = audioCtx.currentTime + delay;
@@ -291,6 +317,7 @@ const Sfx = {
     dash()    { this.tone('sine', 300, 1100, 0.12, 0.3); },
     bowl()  { this.tone('sawtooth', 500, 90, 0.14, 0.35); },
     warn()    { this.tone('square', 880, 860, 0.09, 0.2); this.tone('square', 880, 860, 0.09, 0.2, 0.14); },
+    reply()   { this.tone('sine', 880, 1320, 0.06, 0.07); },
     lock()    { this.tone('square', 1300, 1250, 0.05, 0.08); },
     clutch()  { this.tone('sawtooth', 900, 60, 0.5, 0.6); },
     fanfare() { [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.18, 0.28, i * 0.1)); },

@@ -2,3 +2,11 @@ node_modules/
 game.db
 .DS_Store
 .gstack/
+.env
+.env.*
+!.env.example
+*.db
+desktop/app/
+desktop/dist/
+*.db-wal
+*.db-shm

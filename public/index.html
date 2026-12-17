@@ -114,10 +114,13 @@
                 <div><kbd>Space</kbd> dash, or cheat death <small>(touch: second finger)</small></div>
                 <div><kbd>E</kbd> coffee rampage, when the ☕ is full</div>
                 <div><kbd>A+S+D+F</kbd> smash the keyboard, shove everyone back</div>
+                <div><kbd>Q</kbd> tired? hold it, and AI runs for you</div>
                 <p>Near misses fill your coffee. Yes, really.</p>
             </div>
             <button id="startButton">&#9654;&nbsp; Play</button>
-            <button id="leaderboardBtn" class="btn-secondary">Leaderboard</button>
+            <div id="sceneButtons"></div>
+            <div id="sceneHint"></div>
+            <button id="leaderboardBtn"class="btn-secondary">Leaderboard</button>
             <button id="logoutBtn" class="link-btn">Sign out</button>
         </div>
     </div>
@@ -134,7 +137,8 @@
         </div>
         <div id="scoreHud">
             <div id="score">0.00s</div>
-            <div id="goalBar" title="Survive to 21 seconds"><div id="goalFill"></div></div>
+            <div id="goalBar" title="Hold on until the next scene"><div id="goalFill"></div></div>
+            <div id="sceneName"></div>
             <div id="highScore">Best: 0s</div>
         </div>
         <div id="currentUserDisplay"></div>
@@ -149,6 +153,30 @@
             <span id="dashHint">⚡</span>
             <div id="dashBar"><div id="dashIndicator"></div></div>
         </div>
+        <button id="aiHud" tabindex="-1"><kbd>Q</kbd> <span>Let AI run</span></button>
+    </div>
+
+    <!-- Buying direct access to a level (js/shop.js) -->
+    <div id="shop" hidden>
+        <div id="shopBox" role="dialog" aria-modal="true" aria-labelledby="shopName">
+            <button id="shopClose" aria-label="Close">&times;</button>
+            <div id="shopTest">Test mode: no real money</div>
+            <div id="shopLevel"></div>
+            <h2 id="shopName"></h2>
+            <p id="shopPitch"></p>
+            <div id="shopPay">
+                <div id="shopPrice"></div>
+                <p id="shopTerms"></p>
+                <paypal-button id="shopPaypal" type="pay" hidden></paypal-button>
+                <paypal-basic-card-container id="shopCardBox" hidden>
+                    <paypal-basic-card-button id="shopCard"></paypal-basic-card-button>
+                </paypal-basic-card-container>
+            </div>
+            <div id="shopStatus" role="status"></div>
+            <button id="shopPlay" hidden>&#9654;&nbsp; Play this level</button>
+            <button id="shopFree">Play my way there for free</button>
+            <div id="shopLegal">The level opens right after payment. <a href="terms.html" target="_blank" rel="noopener">Terms, refunds and privacy</a></div>
+        </div>
     </div>
 
     <!-- Intro film: captions and skip button over the 3D scene (js/intro3d.js) -->
@@ -159,8 +187,11 @@
     </div>
 
     <script src="js/fx.js"></script>
+    <script src="js/levels.js"></script>
+    <script src="js/shop.js"></script>
     <script src="js/sky.js"></script>
     <script src="js/game.js"></script>
+    <script src="js/autopilot.js"></script>
     <script type="module" src="js/view3d.js"></script>
 </body>
 </html>

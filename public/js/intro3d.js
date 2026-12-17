@@ -1,13 +1,10 @@
 // The ten-second film between Play and the first run: why the player runs, and where to.
 // Staged with the game's own office, models and light. Presentation only: it ends before startGame().
-//
-// Everything on screen is a function of the film's clock, so a slow device drops frames but never falls behind the music.
-
 import * as THREE from './vendor/three.min.js';
 import * as M from './models3d.js';
+import { Cinema, R, clamp, mix, smooth } from './cinema3d.js';
 
 const LENGTH = 10;
-const R = 18; // the player's head radius in the film (12 in the game)
 const CUTS = [0, 2.5, 4, 5.9, 7.5, 8.5, LENGTH]; // where each shot starts
 const CAPTIONS = [
     { from: 0.35, to: 2.4, text: 'Every lit window is someone who isn’t home yet.', zh: '每一扇亮着的窗，都有一个还没回家的人。' },
@@ -19,10 +16,6 @@ const CAPTIONS = [
 ];
 
 const WARM = new THREE.Color('#ffb04a'), RED = new THREE.Color('#ff2b3d'), DUSK = new THREE.Color('#8f86d8');
-const clamp = (v, low = 0, high = 1) => Math.max(low, Math.min(high, v));
-const mix = (a, b, k) => a + (b - a) * k;
-const smooth = (from, to, t) => { const k = clamp((t - from) / (to - from)); return k * k * (3 - 2 * k); };
-const $ = id => document.getElementById(id);
 
 // What is on the phone: a child's drawing of the two of them, and one message
 const phoneScreen = () => M.canvasTexture(512, 960, c => {
@@ -73,123 +66,43 @@ const phoneScreen = () => M.canvasTexture(512, 960, c => {
     rect(186, 915, 140, 10, 5, '#6a5f78');
 });
 
-export class Intro {
+export class Intro extends Cinema {
     constructor(view) {
-        this.view = view;
-        this.phone = new THREE.Group();
-        const screen = new THREE.Mesh(new THREE.PlaneGeometry(15.4, 28.9), new THREE.MeshBasicMaterial({ map: phoneScreen(), toneMapped: false }));
+        super(view, { cuts: CUTS, captions: CAPTIONS });
+        this.phone = this.addProp(new THREE.Group());
+        const screen = new THREE.Mesh(M.quad(15.4, 28.9, '#ffffff', { upright: true }), new THREE.MeshBasicMaterial({ map: phoneScreen(), vertexColors: true, toneMapped: false }));
         screen.position.z = 1.15;
         this.phone.add(new THREE.Mesh(M.model([M.part(M.soft(17, 31, 2, 0.9), '#15131c')]), view.officeMaterial), screen);
         this.phone.visible = false;
-        view.scene.add(this.phone);
         const kinds = ['📧', '💬', '🔔', '📞', '📧', '📅', '💬', '⏰'];
         const random = (i => () => (i = (i * 16807) % 2147483647) / 2147483647)(77); // the same take every time
         this.swarm = Array.from({ length: 64 }, (_, i) => ({ emoji: kinds[i % kinds.length], a: random(), b: random(), c: random(), size: 24 + random() * 16 }));
         this.papers = Array.from({ length: 46 }, () => ({ a: random(), b: random(), c: random() }));
-        this.eye = new THREE.Vector3();
-        this.target = new THREE.Vector3();
         this.color = new THREE.Color();
     }
 
-    // Resolves when the film has ended or was skipped
     play() {
-        const { view } = this, panel = $('intro');
-        Sky.resting = 'evening';
-        Sky.now = null; // a cut, not a fade
         Heart.reset();
         FX.reset();
-        view.glory = view.attention = 0;
-        gameArea.classList.add('cinema');
-        panel.className = 'on';
-        this.caption = null;
-        this.startScore();
-
-        return new Promise(resolve => {
-            const started = performance.now();
-            const finish = skipped => {
-                if (this.done) return;
-                this.done = true;
-                document.removeEventListener('keydown', onKey, true);
-                $('introSkip').removeEventListener('click', skip);
-                this.endScore(skipped);
-                // The game's camera takes over from the film's last position
-                Object.assign(view, { cine: 1, zoom: 0, playerRadius: R, onStage: false });
-                view.scene.remove(this.phone);
-                this.phone.children.forEach(part => part.geometry.dispose());
-                this.phone.children[1].material.map.dispose();
-                this.phone.children[1].material.dispose();
-                view.skull.rotation.set(0, 0, 0);
-                view.face.rotation.set(0, 0, 0);
-                Sky.resting = 'dusk';
-                gameArea.classList.remove('cinema');
-                $('introShade').style.opacity = 0;
-                $('introCaption').textContent = '';
-                panel.className = skipped || REDUCED_MOTION ? '' : 'arrive'; // opens into warm light
-                resolve();
-            };
-            const skip = () => finish(true);
-            const onKey = e => {
-                if (e.key !== ' ' && e.key !== 'Escape') return;
-                e.preventDefault();
-                e.stopImmediatePropagation(); // this press belongs to the film, not to the dash
-                if (!e.repeat) skip();
-            };
-            document.addEventListener('keydown', onKey, true);
-            $('introSkip').addEventListener('click', skip);
-
-            const tick = () => {
-                if (this.done) return;
-                const t = (performance.now() - started) / 1000;
-                if (t >= LENGTH || window.View3D !== view) return finish(false);
-                try { this.frame(t); }
-                catch (err) { console.warn('Intro stopped:', err); return finish(true); } // never stand between the player and the game
-                requestAnimationFrame(tick);
-            };
-            tick();
-        });
+        this.view.glory = this.view.attention = 0;
+        return super.play();
     }
 
-    frame(t) {
-        const { view } = this, now = performance.now();
-        const dt = Math.min(now - view.lastTime, 50);
-        view.adaptQuality(now - view.lastTime);
-        view.lastTime = now;
-        this.showCaption(t);
-
-        const shot = CUTS.findLastIndex(from => t >= from);
-        if (REDUCED_MOTION) t = (CUTS[shot] + CUTS[shot + 1]) / 2 + 0.2; // a still from each shot
-        this.t = t;
-        this.W = view.W;
-        this.H = view.H;
-        const seats = view.office.userData.seats;
-        this.seatIndex = seats.reduce((best, s, i) => s.turn === 0 && (best < 0 || Math.abs(s.x) < Math.abs(seats[best].x)) ? i : best, -1);
-        this.seat = seats[this.seatIndex];
-
-        const alarm = smooth(4.85, 5.3, t) * (1 - smooth(8.5, 8.9, t)), home = smooth(8.4, 9, t);
-        this.alarm = alarm;
-        Heart.update(dt, alarm * 0.85);
-        Sky.resting = t < CUTS[5] ? 'evening' : 'dusk'; // the sky warms as the run begins
-        Sky.update(dt);
-        view.tint.copy(DUSK).lerp(RED, alarm).lerp(WARM, home);
-        view.rimLight(0.7);
-        view.lamp.intensity = 0;
-        view.clear();
+    shoot(shot, u, t, now) {
+        const { view } = this;
+        this.alarm = smooth(4.85, 5.3, t) * (1 - smooth(8.5, 8.9, t));
+        Heart.update(this.dt, this.alarm * 0.85);
+        Sky.hold = t < CUTS[5] ? 'evening' : 'dusk'; // the sky warms as the run begins
+        view.tint.copy(DUSK).lerp(RED, this.alarm).lerp(WARM, smooth(8.4, 9, t));
         view.attention = smooth(5.9, 6.6, t);
-        view.onStage = true; // in the film the desk may stand in front of the player
-        view.boss.visible = false;
         this.phone.visible = false;
-        view.skull.visible = view.face.visible = true;
-        $('introShade').style.opacity = 1 - smooth(0, 0.7, t);
+        this.staff = { party: t > 7.2, empty: t < CUTS[3] ? this.seatIndex : -1 };
+        [this.shotWindow, this.shotPhone, this.shotFace, this.shotChase, this.shotColleagues, this.shotLeap][shot].call(this, u, now);
+    }
 
-        [this.shotWindow, this.shotPhone, this.shotFace, this.shotChase, this.shotColleagues, this.shotLeap][shot].call(this, t - CUTS[shot], now);
-
-        view.light(now);
-        if (alarm > 0) this.alarmScreens(alarm, t);
-        view.drawFloor(now, Heart.stress());
-        view.drawStaff(now, t > 7.2, t < CUTS[3] ? this.seatIndex : -1);
-        view.drawAir(now, dt);
+    dress(t) {
+        if (this.alarm > 0) this.alarmScreens(this.alarm, t);
         this.drawHome(t);
-        view.present(dt, Heart.stress());
     }
 
     // ===== SHOTS (u = seconds into the shot) =====
@@ -288,51 +201,10 @@ export class Intro {
         // Where the game's camera will start (see moveCamera)
         const { target, distance } = view.home, far = distance * 0.8, sway = REDUCED_MOTION ? 0 : Math.sin(now / 6500) * 110;
         const from = [-26 + u * 10, 22 + u * 5, z + 148 - u * 14], to = [sway, 105 + Math.cos(1.3) * far, target.z + Math.sin(1.3) * far];
-        this.camera(from.map((v, i) => mix(v, to[i], rise)), [mix(0, sway, rise), mix(58 + lift * 0.62, 105, rise), mix(z - 60, target.z, rise)], 1, 1, 1 - rise);
+        this.camera(from.map((v, i) => mix(v, to[i], rise)), [mix(0, sway, rise), mix(58 + lift * 0.62, 105, rise), mix(z - 60, target.z, rise)], 1 - rise);
     }
 
     // ===== STAGE HANDS =====
-
-    // `fit`: how much of the picture must survive on a narrow screen, as a step back from the target
-    camera(eye, target, fit = 1, zoom = 1, portrait = 1) {
-        const { view } = this, back = 1 + (clamp(1.25 / view.camera.aspect, 1, 1.9) - 1) * fit * zoom * portrait;
-        this.target.set(...target);
-        this.eye.set(...eye).sub(this.target).multiplyScalar(back).add(this.target);
-        view.camera.position.copy(this.eye);
-        view.camera.lookAt(this.target);
-        view.camera.updateMatrixWorld();
-        view.lean = 0;
-    }
-
-    pose({ x, z, yaw, face, lift = 0, lean = 0, roll = 0, nod = 0, turn = 0, run = 0, sit, typing, phone, up, leap }) {
-        const { view, t } = this, stride = REDUCED_MOTION ? 0.9 : t * 21;
-        const hop = run ? Math.abs(Math.sin(stride)) * 6 * run : 0;
-        view.me = { x: x + this.W / 2, y: z + this.H / 2 };
-        view.setFace(face);
-        view.player.position.set(x, (sit ? 60 : R * 2.2) + lift + hop, z);
-        view.player.rotation.set(lean, yaw, roll);
-        view.player.scale.setScalar(R);
-        view.stretch.rotation.y = 0;
-        view.stretch.scale.set(1, 1, 1);
-        view.head.rotation.set(0, 0, 0);
-        for (const part of [view.skull, view.face]) part.rotation.set(nod, turn, 0, 'YXZ');
-        for (const shoe of view.shoes) {
-            const { side } = shoe.userData, swing = Math.sin(stride + (side > 0 ? Math.PI : 0)) * run;
-            if (sit) shoe.position.set(side * 0.4, -2.1, 0.75);
-            else if (leap) shoe.position.set(side * 0.36, side > 0 ? -1.75 : -1.95, side > 0 ? 0.75 : -0.95);
-            else shoe.position.set(side * 0.36, -2.03 + Math.max(0, swing) * 0.5, swing * 0.85);
-            shoe.rotation.set(leap ? -side * 0.7 : -swing * 0.6, 0, 0);
-        }
-        for (const hand of view.hands) {
-            const { side } = hand.userData, swing = Math.sin(stride + (side > 0 ? 0 : Math.PI)) * run;
-            if (phone) { hand.position.set(side * 0.34, -0.95, 1.12); hand.rotation.set(-1.9, 0, side * 0.4); }
-            else if (typing) { hand.position.set(side * 0.42, -1.08 + (REDUCED_MOTION ? 0 : Math.max(0, Math.sin(t * 17 + side)) * 0.07), 1.05); hand.rotation.set(-1.7, 0, 0); }
-            else if (leap) { hand.position.set(side * 1.05, side > 0 ? -0.3 : -1.1, side > 0 ? 0.75 : -0.35); hand.rotation.set(side > 0 ? -2.4 : -0.6, 0, side * 0.5); }
-            else if (up) { hand.position.set(side * 1.16, -0.45 + Math.sin(t * 20 + side) * 0.12, 0.1); hand.rotation.set(Math.PI, 0, -side * 0.5); }
-            else { hand.position.set(side * 0.86, -1.25 + Math.abs(swing) * 0.25, swing * 0.75); hand.rotation.set(-swing * 1.1 - 0.3, 0, side * 0.35); }
-        }
-        if (!sit) view.shadow(x, z, R * 3, lift + hop);
-    }
 
     placePhone(x, y, z, pitch, yaw, size) {
         this.phone.visible = true;
@@ -387,44 +259,9 @@ export class Intro {
         view.billboard(view.glows, x, y, z + 4, 190 * size * flare, this.color.copy(WARM).multiplyScalar(0.16 * strength));
     }
 
-    showCaption(t) {
-        const caption = CAPTIONS.find(c => t >= c.from && t < c.to) || null;
-        if (caption === this.caption) return;
-        this.caption = caption;
-        const box = $('introCaption');
-        box.textContent = '';
-        if (!caption) return;
-        box.className = caption.title ? 'title' : '';
-        const line = Object.assign(document.createElement('div'), { className: 'line', textContent: caption.text });
-        const zh = Object.assign(document.createElement('div'), { className: 'zh', lang: 'zh', textContent: caption.zh });
-        box.append(line, zh);
-    }
-
     // ===== SCORE: a lullaby, an alarm, a run, and the same lullaby answered =====
-    startScore() {
-        ensureCtx();
-        const bus = this.bus = audioCtx.createGain(), start = audioCtx.currentTime + 0.05;
-        bus.connect(masterGain);
-        const note = (type, at, from, to, length, volume, { attack = 0.008, cutoff = 2400 } = {}) => {
-            const osc = audioCtx.createOscillator(), filter = audioCtx.createBiquadFilter(), gain = audioCtx.createGain(), t = start + at;
-            osc.type = type;
-            osc.frequency.setValueAtTime(from, t);
-            if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, t + length);
-            filter.type = 'lowpass';
-            filter.frequency.value = cutoff;
-            gain.gain.setValueAtTime(0.0001, t);
-            gain.gain.exponentialRampToValueAtTime(volume, t + attack);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
-            osc.connect(filter); filter.connect(gain); gain.connect(bus);
-            osc.start(t);
-            osc.stop(t + length + 0.02);
-        };
-        const C2 = 65.41, hz = semitones => C2 * 2 ** (semitones / 12); // semitones above C2
-        const piano = (at, pitch, volume = 0.3, length = 2) => {
-            note('triangle', at, hz(pitch), hz(pitch), length, volume);
-            note('sine', at, hz(pitch + 12), hz(pitch + 12), length * 0.5, volume * 0.35);
-        };
-
+    score() {
+        const note = this.note.bind(this), piano = this.piano.bind(this), hz = this.hz;
         // The window: A minor, unhurried. One high note when the far light comes on
         piano(0.3, 9, 0.3, 2.6); piano(0.3, 28); piano(0.85, 31); piano(1.5, 40, 0.26); piano(2.05, 36, 0.24);
         // The phone buzzes; the same tune in F major, warmer
@@ -449,11 +286,5 @@ export class Intro {
         for (const pitch of [0, 12, 19, 28, 31]) note('triangle', CUTS[5], hz(pitch), hz(pitch), 3, 0.24, { attack: 0.03 });
         note('sine', CUTS[5], 120, 36, 0.5, 0.8);
         piano(8.75, 40, 0.28); piano(9.1, 43, 0.28); piano(9.5, 48, 0.3, 2.4);
-    }
-
-    endScore(skipped) {
-        const { bus } = this;
-        bus.gain.setTargetAtTime(0, audioCtx.currentTime, skipped ? 0.04 : 0.6);
-        setTimeout(() => bus.disconnect(), skipped ? 400 : 4000);
     }
 }

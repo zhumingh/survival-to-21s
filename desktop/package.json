@@ -1,0 +1,17 @@
+{
+  "name": "survival-to-21s",
+  "productName": "Survival to 21s",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The game as a Mac app. Build: npm install && npm run dist",
+  "main": "main.js",
+  "scripts": {
+    "stage": "node stage.js",
+    "start": "node stage.js && electron app",
+    "dist": "node stage.js && electron-builder --projectDir app --config ../builder.json --mac --universal --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.0",
+    "electron-builder": "26.18.0"
+  }
+}
