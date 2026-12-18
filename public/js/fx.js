@@ -120,8 +120,25 @@ const FX = {
     draw(ctx, width) {
         ctx.save();
         if (!window.View3D) this.drawShapes(ctx);
+        this.drawRival(ctx);
         this.drawText(ctx, width);
         ctx.restore();
+    },
+
+    // The name over the shadow you are racing; without 3D, the shadow itself as well
+    drawRival(ctx) {
+        if (!shade || !gameRunning) return;
+        const at = window.View3D ? View3D.project(shade.x, shade.y, 42) : { x: shade.x, y: shade.y - 20 };
+        if (at.hidden) return;
+        if (!window.View3D) { ctx.globalAlpha = 0.4; drawEmoji(ctx, '😎', shade.x, shade.y, 22); }
+        ctx.globalAlpha = 0.85;
+        ctx.font = '600 13px Fredoka, Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(14,10,32,0.8)';
+        ctx.strokeText(run.rival.name, at.x, at.y);
+        ctx.fillStyle = '#a9ccff';
+        ctx.fillText(run.rival.name, at.x, at.y);
     },
 
     drawShapes(ctx) {
@@ -148,6 +165,7 @@ const FX = {
             ctx.font = `${p.say ? 500 : 700} ${p.say ? p.size + 2 : p.size * 1.15}px Fredoka, Arial, sans-serif`;
             const half = ctx.measureText(p.text).width / 2 + 10;
             const at = window.View3D ? View3D.project(p.x, p.y, 24) : p;
+            if (at.hidden) continue; // behind your eyes
             const x = Math.max(half, Math.min(width - half, at.x));
             const y = Math.max(14, at.y);
             if (p.say) {

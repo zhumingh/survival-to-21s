@@ -27,11 +27,13 @@ import { ThePaper, TheSpeech } from './speech3d.js';
 import { TheGarden, VisitingHours } from './ride3d.js';
 import { HerHand, Milk } from './name3d.js';
 import { Homecoming, LowBattery } from './carry3d.js';
+import { HomeRoom } from './home3d.js';
+import { LineUp } from './wardrobe3d.js';
 import { MAX_RINGS, floorFor, floorUniforms } from './floor3d.js';
 
 const CAMERA_TILT = 0.5;   // radians away from straight down
 const MENU_TILT   = 1.3;   // the low camera behind the menus, where the windows show
-const MENUS       = ['authScreen', 'gameInstructions'];
+const MENUS       = ['authScreen', 'gameInstructions', 'homeScreen'];
 const MAX_KIND    = 260;   // instances per enemy kind (200 enemies + reply-all rings + flyers)
 const COOL = new THREE.Color('#19e68c'), HOT = new THREE.Color('#ff2b3d'), COFFEE = new THREE.Color('#ff9a2e'), MOON = new THREE.Color('#9fc0ff'), WHITE = new THREE.Color('#ffffff'), GOLD = new THREE.Color('#ffc23d'), CALM = new THREE.Color('#9db8e0');
 
@@ -45,13 +47,13 @@ const SETS = {
         boss: { body: N.diaper, arm: N.chubbyArm, leg: N.chubbyLeg, paint: 'paintDiaper', face: { w: 64, h: 64, y: 4, z: 18.8 } } },
     sunday: { build: P.build, toys: P.TOYS, body: P.kit, cuffs: ['#e23744', '#ffffff'], staff: P.FANS, kid: P.KID, Enter: Kickoff, Goal: LastKick,
         boss: { body: P.phone, arm: P.phoneArm, leg: P.phoneLeg, paint: P.paintPhone, face: { w: 54, h: 92, y: 10, z: 6.2 } } },
-    shop: { build: S.build, toys: S.TOYS, body: S.cardigan, cuffs: ['#3f6b62', '#f4ead6'], head: () => M.playerHead('#9a8a78'), staff: M.COWORKERS, kid: S.KID, Enter: TheShop, Goal: TheSong,
+    shop: { build: S.build, toys: S.TOYS, body: S.cardigan, cuffs: ['#3f6b62', '#f4ead6'], head: () => M.playerHead(0.4), staff: M.COWORKERS, kid: S.KID, Enter: TheShop, Goal: TheSong,
         boss: { body: S.metronome, arm: S.metronomeArm, leg: S.metronomeLeg, paint: 'paintScowl', face: { w: 62, h: 62, y: -2, z: 23, tilt: -0.14 }, part: S.pendulum } },
-    wedding: { build: W.build, toys: W.TOYS, body: W.tuxedo, cuffs: ['#23283c', '#ffffff'], head: () => M.playerHead('#b9b4ae'), staff: W.GUESTS, company: true, kid: W.KID, Enter: ThePaper, Goal: TheSpeech,
+    wedding: { build: W.build, toys: W.TOYS, body: W.tuxedo, cuffs: ['#23283c', '#ffffff'], head: () => M.playerHead(0.6), staff: W.GUESTS, company: true, kid: W.KID, Enter: ThePaper, Goal: TheSpeech,
         boss: { body: W.cake, arm: W.cakeArm, leg: W.cakeLeg, paint: 'paintCake', face: { w: 62, h: 50, y: 2, z: 49 }, armAt: [56, 10, 8] } },
-    ward: { build: C.build, toys: C.TOYS, body: C.hoodie, cuffs: ['#5f6f8f', '#546383'], head: () => M.playerHead('#b9b4ae'), staff: W.GUESTS, company: true, rider: { chair: C.wheelchair, joy: () => C.father('joy'), calm: () => C.father('calm') }, Enter: VisitingHours, Goal: TheGarden,
+    ward: { build: C.build, toys: C.TOYS, body: C.hoodie, cuffs: ['#5f6f8f', '#546383'], head: () => M.playerHead(0.65), staff: W.GUESTS, company: true, rider: { chair: C.wheelchair, joy: () => C.father('joy'), calm: () => C.father('calm') }, Enter: VisitingHours, Goal: TheGarden,
         boss: { body: C.bill, arm: C.billArm, leg: C.billLeg, paint: C.paintBill, face: { w: 70, h: 106, y: 12, z: 2.6 } } },
-    memory: { build: Q.build, toys: Q.TOYS, body: Q.body, cuffs: ['#3f6b62', '#f4ead6'], head: () => M.playerHead('#cfcac4'), staff: M.COWORKERS, rider: { joy: () => Q.mother('joy'), calm: () => Q.mother('calm'), hold: () => Q.mother('hold') }, Enter: Milk, Goal: HerHand,
+    memory: { build: Q.build, toys: Q.TOYS, body: Q.body, cuffs: ['#3f6b62', '#f4ead6'], head: () => M.playerHead(0.82), staff: M.COWORKERS, rider: { joy: () => Q.mother('joy'), calm: () => Q.mother('calm'), hold: () => Q.mother('hold') }, Enter: Milk, Goal: HerHand,
         boss: { body: Q.clock, arm: Q.clockArm, leg: Q.clockLeg, paint: 'paintClock', face: { w: 46, h: 46, y: 66, z: 21 }, part: Q.clockBob, partAt: [0, 24, 18] } },
     desert: { build: D.build, toys: D.TOYS, body: D.poncho, cuffs: ['#d0703a', '#f2d49a'], head: D.dustyHead, staff: M.COWORKERS, pack: true, Enter: LowBattery, Goal: Homecoming,
         boss: { body: D.magnet, arm: D.magnetArm, leg: D.magnetLeg, paint: 'paintMagnet', face: { w: 60, h: 60, y: 28, z: 15.5 }, armAt: [54, 22, 4] } },
@@ -145,7 +147,7 @@ const FACES = {
     startled: { mouth: 'teeth', wide: true, look: 13 }, resolved: { mouth: 'smirk', firm: true }, unsure: { mouth: 'flat', look: -11, worried: true }
 };
 const FACE_ANGLE = 1.9; // how far the decal wraps around the head, in radians
-function paintFace(ctx, emoji) {
+function paintFace(ctx, emoji, look = M.LOOK) {
     const face = FACES[emoji], INK = '#2a1a0c';
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, 512, 512);
@@ -173,7 +175,7 @@ function paintFace(ctx, emoji) {
         disc(px + pr * 0.35, y - pr * 0.4, pr * 0.34, pr * 0.34, '#ffffff');
         disc(px - pr * 0.3, y + pr * 0.5, pr * 0.16, pr * 0.16, 'rgba(255,255,255,0.8)');
         if (face.lids) {
-            ctx.fillStyle = '#f0c400';
+            ctx.fillStyle = '#' + new THREE.Color(look.skin).multiplyScalar(0.86).getHexString();
             ctx.beginPath(); ctx.ellipse(x, y, r + 4, r * 1.15 + 4, 0, Math.PI, 0); ctx.fill();
             line([x - r - 2, y], [x + r + 2, y]);
         }
@@ -181,6 +183,7 @@ function paintFace(ctx, emoji) {
         else if (face.wide || face.worried) line([x - 22, y - 50 - side * 9], [x + 22, y - 50 + side * 9]);
         else if (!face.crazy) line([x - 18, y - 46 + side * 2], [x + 18, y - 46 - side * 2]);
     }
+    if (look.freckles && !face.dead) for (const side of [-1, 1]) for (const [x, y] of [[62, 22], [80, 8], [96, 26], [76, 34], [108, 12]]) disc(side * x, y, 4.5, 'rgba(150,70,30,0.45)');
     if (face.shades) {
         line([-128, -46], [128, -46]);
         for (const x of [-94, 12]) {
@@ -275,8 +278,16 @@ class View {
         this.staffMaterial = characterMaterial({ vertexColors: true, color: '#a3a9c4' }); // duller than the enemies
         this.staffSets = {};
 
+        // Somebody else's earlier run, beside yours
+        this.shade = new THREE.Mesh(M.model([M.part(M.ball(1, 20), '#ffffff', [0, 0, 0]), M.part(M.soft(1.1, 0.95, 0.8, 0.3, 3), '#ffffff', [0, -1.3, 0]), ...[-1, 1].flatMap(x => [M.part(M.ball(0.24, 10), '#ffffff', [x * 0.84, -1.3, 0.1]), M.part(M.ball(0.3, 10), '#ffffff', [x * 0.36, -1.95, 0.1])])]),
+            characterMaterial({ color: '#7fb4ff', emissive: '#3a6fe8', transparent: true, opacity: 0.66 }));
+        this.shade.renderOrder = 8;
+        this.shade.visible = false;
+        this.scene.add(this.shade);
+
         this.props = [this.shadows, this.discs, this.glows, this.beams, this.confetti, this.ghosts];
         this.buildPlayer();
+        this.buildEyes();
         this.buildBoss();
         this.matrix = new THREE.Matrix4();
         this.position = new THREE.Vector3();
@@ -298,7 +309,10 @@ class View {
                 gameArea.classList.toggle('idle', menu);
                 if (menu) { this.zoom = 0; Sky.resting = 'dusk'; }
             }
-            if (menu) { Sky.update(16); this.render(); }
+            const home = menu && document.getElementById('homeScreen').style.display !== 'none';
+            if (home) { this.lens(); (this.homeRoom ??= new HomeRoom(this)).render(performance.now()); }
+            else if (this.homeRoom?.open) this.homeRoom.leave();
+            if (menu && !home) { Sky.update(16); this.render(); }
         };
         requestAnimationFrame(behindMenu);
     }
@@ -326,6 +340,7 @@ class View {
     }
 
     buildPlayer() {
+        M.setLook(Progress.data.look?.id);
         this.faceTexture = M.canvasTexture(512, 512);
         const material = characterMaterial({ vertexColors: true, roughness: 0.32 });
         this.player = new THREE.Group();   // position, lean
@@ -380,6 +395,72 @@ class View {
         this.head.add(this.pack);
     }
 
+    // Through your own eyes: your hands, and whatever this level puts in them. Fixed to the camera,
+    // drawn last over a cleared depth buffer so they never sink into a wall or an enemy
+    buildEyes() {
+        const material = this.skull.material;
+        this.eye = 0;                  // 0 = camera above, 1 = through the player's eyes
+        this.eyeYaw = 0;               // the yaw shown, a little behind eyeYaw (game.js)
+        this.eyeRig = new THREE.Group();
+        this.eyeRig.visible = false;
+        const mesh = (geometry, order = 31) => Object.assign(new THREE.Mesh(geometry, material), { renderOrder: order, frustumCulled: false });
+        this.eyeHands = [-1, 1].map(side => Object.assign(mesh(this.hands[0].geometry, side < 0 ? 30 : 31), { userData: { side } }));
+        this.eyeHands[0].onBeforeRender = renderer => renderer.clearDepth();
+        this.eyeTorch = mesh(this.torch.geometry);
+        this.eyeBaby = mesh(this.babies.happy.geometry);
+        this.eyePack = new THREE.Group();
+        this.eyePack.add(mesh(this.pack.children[0].geometry), Object.assign(new THREE.Mesh(this.packEyes.geometry, this.packEyes.material), { renderOrder: 32, frustumCulled: false }));
+        this.eyeRig.add(...this.eyeHands, this.eyeTorch, this.eyeBaby, this.eyePack);
+        this.camera.add(this.eyeRig);
+        this.scene.add(this.camera);
+        this.eyeAt = new THREE.Vector3();
+        this.eyeTurn = new THREE.Quaternion();
+        this.eyeEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+        this.eyeFrom = new THREE.Vector3();
+        this.eyeFromTurn = new THREE.Quaternion();
+    }
+
+    // The wardrobe's stage (wardrobe3d.js), on a canvas of its own
+    lineUp(canvas) { return new LineUp(canvas, paintFace, FACE_ANGLE, REDUCED_MOTION); }
+
+    // The clothes of this level, on the look the player chose
+    dressOutfit() {
+        const set = SETS[theme.key], { key } = theme;
+        this.suit.geometry = this.outfits.body[key] ??= set.body();
+        this.skull.geometry = this.outfits.head[key] ??= set.head ? set.head() : this.outfits.head.office;
+        for (const hand of this.hands) hand.geometry = this.outfits.hand[key] ??= M.playerHand(...(set.cuffs || []));
+    }
+
+    // Another look (wardrobe.js): the player and the family are built again in its skin and hair
+    setLook(id) {
+        const look = M.LOOKS.find(l => l.id === id) || M.LOOKS[0];
+        if (M.LOOK.id === look.id) return;
+        M.setLook(look.id);
+        const old = new Set([...Object.values(this.outfits).flatMap(Object.values), ...Object.values(this.babies).map(b => b.geometry), ...Object.values(this.kidFaces || {})]);
+        this.outfits = { head: { office: M.playerHead() }, body: { office: M.playerBody() }, hand: {} };
+        if (this.set) this.dressOutfit(); else { this.skull.geometry = this.outfits.head.office; this.suit.geometry = this.outfits.body.office; }
+        for (const [mood, mesh] of Object.entries(this.babies)) mesh.geometry = N.baby(mood);
+        if (this.kidLook) {
+            const { shirt } = this.kidLook;
+            this.kidFaces = { smile: M.child(shirt), flat: M.child(shirt, 'flat') };
+            this.kidBody.geometry = this.kidFaces.smile;
+            for (const arm of this.kidArms) { old.add(arm.geometry); arm.geometry = M.childArm(shirt); }
+        }
+        for (const group of Object.values(this.riders)) { this.scene.remove(group); group.traverse(o => o.isMesh && old.add(o.geometry)); }
+        this.riders = {};
+        if (this.homeRoom) { if (this.homeRoom.open) this.homeRoom.leave(); this.scene.remove(this.homeRoom.set); this.homeRoom = null; }
+        this.paintedFace = null;
+        for (const g of old) g.dispose();
+    }
+
+    // Field of view (degrees) and near plane; films and the Home room use the defaults
+    lens(fov = 38, near = 10) {
+        if (Math.abs(this.camera.fov - fov) < 0.01 && this.camera.near === near) return;
+        this.camera.fov = fov;
+        this.camera.near = near;
+        this.camera.updateProjectionMatrix();
+    }
+
     // Everything that differs between levels and isn't part of the set itself
     dressSet() {
         const set = this.set = SETS[theme.key], { key } = theme;
@@ -387,9 +468,7 @@ class View {
         this.staff = this.staffSets[key] ??= set.staff.map(look => this.instanced(M.coworker(look), this.staffMaterial, 26));
         this.staffMaterial.color.set(set.company ? '#e9e2e6' : '#a3a9c4'); // company may be seen; coworkers stay in the background
         this.batches = [...Object.values(this.kinds), ...this.props, ...Object.values(this.staffSets).flat()];
-        this.suit.geometry = this.outfits.body[key] ??= set.body();
-        this.skull.geometry = this.outfits.head[key] ??= set.head ? set.head() : this.outfits.head.office;
-        for (const hand of this.hands) hand.geometry = this.outfits.hand[key] ??= M.playerHand(...(set.cuffs || []));
+        this.dressOutfit();
         this.floor.material = floorFor(theme.room);
         air.uRoom.value = theme.room;
         air.uDream.value = key === 'sunday' ? 1 : 0;
@@ -446,8 +525,8 @@ class View {
         for (const hand of this.hands) { const { side } = hand.userData; hand.position.set(side * 0.66, -1.42, 1.12); hand.rotation.set(-1.5, 0, side * 0.6); }
     }
 
-    // x, z: feet; arms 0 (down) … 1 (up); run: 0 … 1
-    placeKid({ x, z, yaw = 0, y = 0, lift = 0, arms = 0, wave = 0, roll = 0, pitch = 0, run = 0, mood = 'smile', size = this.set.kid.size }) {
+    // x, z: feet; arms 0 (down) … 1 (up); reach: 0 … 1, both hands out in front, close together; run: 0 … 1
+    placeKid({ x, z, yaw = 0, y = 0, lift = 0, arms = 0, reach = 0, wave = 0, roll = 0, pitch = 0, run = 0, mood = 'smile', size = this.set.kid.size }) {
         const t = REDUCED_MOTION ? 0 : performance.now() / 1000, hop = run * Math.abs(Math.sin(t * 17)) * size * 0.42;
         this.kid.visible = true;
         this.kidBody.geometry = this.kidFaces[mood];
@@ -457,7 +536,8 @@ class View {
         for (const arm of this.kidArms) {
             const { side } = arm.userData, flap = wave * Math.sin(t * 15) * 0.16;
             arm.position.set(side * 0.5, -1.08, 0.06);
-            arm.rotation.set(0.5 * arms + run * Math.sin(t * 17) * side * 0.9, 0, -side * (2.75 - 2.0 * arms + flap));
+            const rx = 0.5 * arms + run * Math.sin(t * 17) * side * 0.9, rz = -side * (2.75 - 2.0 * arms + flap);
+            arm.rotation.set(rx + (1.3 - rx) * reach, 0, rz + (side * 0.3 - rz) * reach);
         }
         if (y < 100) this.shadow(x, z, size * 2.7, lift + hop);
     }
@@ -681,8 +761,14 @@ class View {
     }
 
     // Game position (plus height) → CSS pixels, for the text layer
+    // Through the eyes, what is at your own feet shows high in the middle, and what is behind you not at all
     project(x, y, height = 0) {
-        const v = new THREE.Vector3(x - this.W / 2, height, y - this.H / 2).project(this.camera);
+        const v = new THREE.Vector3(x - this.W / 2, height, y - this.H / 2);
+        if (this.eye > 0.5) {
+            if (Math.hypot(v.x - this.camera.position.x, v.z - this.camera.position.z) < 45) return { x: this.W / 2, y: this.H * 0.3, mine: true };
+            if (v.clone().applyMatrix4(this.camera.matrixWorldInverse).z > -20) return { x: -1e4, y: -1e4, hidden: true };
+        }
+        v.project(this.camera);
         return { x: (v.x + 1) / 2 * this.W, y: (1 - v.y) / 2 * this.H };
     }
 
@@ -700,8 +786,14 @@ class View {
     // The film before the first run; resolves when it is over or skipped
     playIntro() { return new Intro(this).play(); }
 
-    // The goal of a level is reached; `kind` is a key of theme.endings
-    playGoal(kind) { return new this.set.Goal(this, kind).play(); }
+    // The goal of a level is reached; `kind` is a key of theme.endings. Plays its film
+    // and resolves with its key frame and captions, for the moment after (ceremony.js)
+    async playGoal(kind) {
+        const film = new this.set.Goal(this, kind);
+        film.keepStill = true;
+        await film.play();
+        return { still: film.still, captions: film.captions };
+    }
 
     // Opens the level that `level` already says it is
     playEnter() { this.buildOffice(); return new this.set.Enter(this).play(); }
@@ -710,7 +802,7 @@ class View {
     playDeathScene() {
         this.deadFor = 0;
         const frame = () => {
-            if (gameRunning || this.deadFor > 2200) return;
+            if (gameRunning || this.deadFor > 2200 || this.idle || this.homeRoom?.open) return;
             FX.update(16);
             Sky.update(16);
             this.render();
@@ -793,6 +885,7 @@ class View {
         this.drawEnemies(now);
         this.drawEffects();
         this.drawPlayer(now, rampaging);
+        this.drawShade(now);
         this.drawKid(now, dt);
         this.drawRider(now, dt);
         this.drawAir(now, dt);
@@ -908,6 +1001,8 @@ class View {
     moveCamera(dt) {
         const px = this.me.x - this.W / 2, pz = this.me.y - this.H / 2;
         if (!gameRunning) this.deadFor += dt;
+        const want = eyeView && gameRunning && !this.idle ? 1 : 0;
+        this.eye = REDUCED_MOTION ? want : this.eye + Math.sign(want - this.eye) * Math.min(Math.abs(want - this.eye), dt / (want ? 420 : 300)); // eased in lookThroughEyes
         const closeUp = !REDUCED_MOTION && (clutchLeft > 0 || !gameRunning) && !this.idle;
         this.zoom += ((closeUp ? 1 : 0) - this.zoom) * Math.min(1, dt / (closeUp ? 130 : 90));
         this.cine += ((this.idle ? 1 : 0) - this.cine) * (REDUCED_MOTION ? 1 : Math.min(1, dt / (this.idle ? 600 : 260)));
@@ -927,6 +1022,165 @@ class View {
         const distance = (this.home.distance + (close - this.home.distance) * z) * (1 - 0.2 * cine) * (1 - beat);
         const tilt = CAMERA_TILT + (MENU_TILT - CAMERA_TILT) * cine + 0.42 * z * (1 - cine);
         this.aim(x + sway, zz, distance, tilt, 105 * cine + 12 * z);
+        this.lookThroughEyes(dt);
+    }
+
+    // Dives from above into the player's head and back out: position and turn blend, the lens widens
+    lookThroughEyes(dt) {
+        const k = this.eye * this.eye * (3 - 2 * this.eye);
+        this.eyeRig.visible = k > 0.55;
+        this.player.visible = k < 0.5;
+        if (k === 0) { this.lens(); return; }
+        const now = this.lastTime, run = now / 55, speed = Math.min(1.5, Math.hypot(this.motion.x, this.motion.y)), still = REDUCED_MOTION;
+        const turn = Math.atan2(Math.sin(eyeYaw - this.eyeYaw), Math.cos(eyeYaw - this.eyeYaw));
+        this.eyeYaw += turn * Math.min(1, dt / 45);
+        const yaw = this.eyeYaw, fx = Math.sin(yaw), fz = -Math.cos(yaw);
+        const side = this.motion.x * Math.cos(yaw) + this.motion.y * Math.sin(yaw); // stepping aside
+        const bob = still ? 0 : Math.abs(Math.sin(run)) * 1.7 * speed, sway = still ? 0 : Math.sin(run) * 0.9 * speed;
+        const kick = still ? 0 : (isDashing ? 1 : 0) + (currentElapsedMs < rampageUntil ? 0.35 : 0);
+        this.eyeKick = (this.eyeKick || 0) + (kick - (this.eyeKick || 0)) * Math.min(1, dt / 70);
+        const x = this.me.x - this.W / 2 + Math.cos(yaw) * sway - fx * 3, z = this.me.y - this.H / 2 + Math.sin(yaw) * sway - fz * 3;
+        this.eyeAt.set(x, (theme.cart ? 36 : 27) + bob, z); // behind the chair you stand over his head
+        const roll = still ? 0 : Math.max(-0.09, Math.min(0.09, -turn * 0.25 - side * 0.035));
+        this.eyeRoll = (this.eyeRoll || 0) + (roll - (this.eyeRoll || 0)) * Math.min(1, dt / 120);
+        const pitch = (theme.cart ? -0.27 : -0.2) - (clutchLeft > 0 ? 0.08 : 0) + (still ? 0 : Math.sin(run * 2) * 0.006 * speed);
+        this.eyeTurn.setFromEuler(this.eyeEuler.set(pitch, -yaw, this.eyeRoll));
+        if (this.shakeLeft > 0) this.eyeAt.y += (Math.random() - 0.5) * this.shakeSize * 0.5 * this.shakeLeft / 260;
+        // Wide enough to see what comes from the side, without stretching the edges on a narrow screen
+        const across = 2 * Math.atan(Math.tan(52 * Math.PI / 180) / this.camera.aspect) * 180 / Math.PI;
+        const fov = Math.max(58, Math.min(92, across)) + this.eyeKick * 9 - (clutchLeft > 0 ? 6 : 0);
+        this.eyeFrom.copy(this.camera.position);
+        this.eyeFromTurn.copy(this.camera.quaternion);
+        this.camera.position.lerpVectors(this.eyeFrom, this.eyeAt, k);
+        this.camera.quaternion.slerpQuaternions(this.eyeFromTurn, this.eyeTurn, k);
+        this.lens(38 + (fov - 38) * k, k > 0.8 ? 1.5 : 10);
+        this.lean *= 1 - k;
+        this.camera.updateMatrixWorld();
+        this.moveHands(now, speed, run);
+    }
+
+    // Camera space: x right, y up, -z ahead. Hands at about half the size they have on the player, so they frame the view
+    moveHands(now, speed, run) {
+        const key = theme.key, still = REDUCED_MOTION, rampaging = currentElapsedMs < rampageUntil, panic = clutchLeft > 0;
+        const up = rampaging || panic, carrying = key === 'nursery' || key === 'desert', torch = !!this.set.torch, kick = this.eyeKick;
+        const narrow = Math.max(0.5, Math.min(1, this.camera.aspect / 1.5)); // an upright phone: closer together, a little smaller
+        this.eyeRig.scale.setScalar(0.72 + 0.28 * narrow);
+        for (const hand of this.eyeHands) {
+            hand.geometry = this.hands[0].geometry;
+            hand.scale.setScalar(6.2);
+            const { side } = hand.userData, swing = still ? 0 : Math.sin(run + (side > 0 ? Math.PI : 0)) * speed;
+            if (up) { // hands up: in a rampage they wave, in the last chance they shake
+                const shake = still ? 0 : Math.sin(now / (panic ? 30 : 70) + side) * (panic ? 0.35 : 0.9);
+                hand.position.set(side * 10.5 + shake, -3.2 + Math.abs(shake) * 0.3, -15);
+                hand.rotation.set(0.45, 0, side * -0.3 + shake * 0.05);
+            } else if (torch && side > 0) { // held high enough to see by
+                hand.position.set(8 + swing * 0.2, -6.6 + Math.abs(swing) * 0.35, -14);
+                hand.rotation.set(-1.25, 0, -0.25);
+            } else if (theme.cart) { // both hands on the handles, the chair in front
+                hand.position.set(side * 4.6, -8.2 + (still ? 0 : Math.sin(run * 2) * 0.08 * speed), -17);
+                hand.rotation.set(-1.45, 0, side * 0.15);
+            } else if (carrying) { // holding on from underneath
+                hand.position.set(side * 4.4, -8.9 + (still ? 0 : Math.sin(run * 2) * 0.12 * speed), -13);
+                hand.rotation.set(-1.2, 0, side * 0.9);
+            } else { // pumping, reaching ahead on a dash
+                hand.position.set(side * (8 - kick * 1.2), -8 + Math.max(0, swing) * 1.1 + kick * 1.6, -13.5 - swing * 1.8 - kick * 2.2);
+                hand.rotation.set(-0.55 - swing * 0.45 - kick * 0.5, 0, side * 0.3);
+            }
+            hand.position.x *= narrow;
+        }
+        this.eyeTorch.visible = torch && !up;
+        this.eyeFlame = null;
+        if (this.eyeTorch.visible) {
+            const hand = this.eyeHands[1].position;
+            this.eyeTorch.position.set(hand.x + 0.15, hand.y + 1.2, hand.z - 0.3);
+            this.eyeTorch.rotation.set(0.25, 0, -0.14);
+            this.eyeTorch.scale.setScalar(6.2);
+            this.camera.updateMatrixWorld(true);
+            this.eyeFlame = this.eyeTorch.localToWorld(new THREE.Vector3(0, 1.06, 0)); // lit in drawPlayer, after the frame is cleared
+        }
+        // The baby faces you and looks up; the robot's eyes show its charge
+        this.eyeBaby.visible = key === 'nursery';
+        if (this.eyeBaby.visible) {
+            const giggle = still ? 0 : Math.max(0, 1 - (COMBO_WINDOW - (comboUntil - currentElapsedMs)) / 700);
+            this.eyeBaby.geometry = this.babies[autopilot ? 'calm' : 'happy'].geometry;
+            this.eyeBaby.position.set(0, -8.3 + Math.abs(Math.sin(now / 60)) * 0.5 * giggle, -14.5);
+            this.eyeBaby.rotation.set(-0.8, 0, autopilot || still ? 0 : Math.sin(now / 110) * (0.05 + 0.2 * giggle));
+            this.eyeBaby.scale.setScalar(3.3);
+        }
+        this.eyePack.visible = key === 'desert';
+        if (this.eyePack.visible) {
+            this.eyePack.position.set(0, -10.2, -13.5);
+            this.eyePack.rotation.set(-0.5, 0, 0);
+            this.eyePack.scale.setScalar(0.23);
+        }
+    }
+
+    // A small map of what is around you, ahead pointing up, and a red glow on the side something is close on.
+    // Drawn on the text layer; only while looking through the eyes
+    drawEyeHud(ctx) {
+        const k = this.eye;
+        if (k < 0.05 || !gameRunning) return;
+        const yaw = this.eyeYaw, fx = Math.sin(yaw), fy = -Math.cos(yaw), rx = Math.cos(yaw), ry = Math.sin(yaw);
+        const px = playerPos.x + 5, py = playerPos.y + 5, half = Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect);
+        const R = this.W < 600 ? 50 : 64, RANGE = 340, cx = this.W - R - 16, cy = 60 + R, s = R / RANGE;
+        const local = (x, y) => { const dx = x - px, dy = y - py; return { a: dx * rx + dy * ry, b: dx * fx + dy * fy }; };
+        ctx.save();
+        ctx.globalAlpha = k;
+        ctx.fillStyle = 'rgba(13, 15, 36, 0.8)';
+        ctx.strokeStyle = 'rgba(150, 170, 255, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, R / 2, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(150, 170, 255, 0.12)'; ctx.stroke();
+        const cone = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+        cone.addColorStop(0, 'rgba(160, 200, 255, 0.28)'); cone.addColorStop(1, 'rgba(160, 200, 255, 0.04)');
+        ctx.fillStyle = cone;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, -Math.PI / 2 - half, -Math.PI / 2 + half); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+        // The walls of the room
+        ctx.strokeStyle = 'rgba(200, 210, 255, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        [[0, 0], [this.W, 0], [this.W, this.H], [0, this.H], [0, 0]].forEach(([x, y], i) => { const p = local(x, y); ctx[i ? 'lineTo' : 'moveTo'](cx + p.a * s, cy - p.b * s); });
+        ctx.stroke();
+        const blink = REDUCED_MOTION || Math.floor(this.lastTime / 170) % 2 === 0;
+        const edges = { left: 0, right: 0, back: 0 };
+        for (const e of enemies) {
+            const p = local(e.x + e.size / 2, e.y + e.size / 2), d = Math.hypot(p.a, p.b), gap = d - (e.size + 10) / 2;
+            const hot = e.type === 'deadline' && e.state !== 'wander', color = e.type === 'boss' ? '#ff3040' : hot ? (e.state === 'lock' && !blink ? '#ffffff' : '#ff4a2a') : e.type === 'deadline' ? '#ff7a5a' : e.type === 'replyall' ? '#ffb347' : '#ff9ec4';
+            ctx.fillStyle = color;
+            const size = Math.max(2.2, e.size * s * 0.75);
+            if (e.type === 'boss') { ctx.fillRect(cx + p.a * s - size, cy - p.b * s - size, size * 2, size * 2); }
+            else { ctx.beginPath(); ctx.arc(cx + p.a * s, cy - p.b * s, size, 0, Math.PI * 2); ctx.fill(); }
+            if (e.state === 'lock') { // where it will charge
+                const ax = Math.cos(e.aim), ay = Math.sin(e.aim);
+                ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+                ctx.beginPath(); ctx.moveTo(cx + p.a * s, cy - p.b * s); ctx.lineTo(cx + (p.a + (ax * rx + ay * ry) * 264) * s, cy - (p.b + (ax * fx + ay * fy) * 264) * s); ctx.stroke();
+            }
+            const angle = Math.atan2(p.a, p.b), threat = Math.max(0, 1 - Math.max(0, gap) / 150) ** 2 * (e.type === 'boss' || hot ? 1.4 : 1);
+            if (Math.abs(angle) < half * 0.92 || threat <= 0) continue; // in sight: no need to warn
+            const where = Math.abs(angle) > 2.3 ? 'back' : angle < 0 ? 'left' : 'right';
+            edges[where] = Math.max(edges[where], Math.min(1, threat));
+        }
+        if (helperPos) { const p = local(helperPos.x + 10, helperPos.y + 10); ctx.fillStyle = '#7cff6b'; ctx.beginPath(); ctx.arc(cx + p.a * s, cy - p.b * s, 3, 0, Math.PI * 2); ctx.fill(); }
+        if (shade) { const p = local(shade.x, shade.y); ctx.fillStyle = '#7fb4ff'; ctx.beginPath(); ctx.arc(cx + p.a * s, cy - p.b * s, 3.5, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = k;
+        ctx.fillStyle = '#ffffff'; // you, pointing ahead
+        ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4.5, cy + 4.5); ctx.lineTo(cx, cy + 2); ctx.lineTo(cx - 4.5, cy + 4.5); ctx.closePath(); ctx.fill();
+        // Close behind or beside you: the edge of the picture glows on that side
+        const glow = (x0, y0, x1, y1, amount) => {
+            if (amount < 0.03) return;
+            const g = ctx.createLinearGradient(x0, y0, x1, y1);
+            g.addColorStop(0, `rgba(255, 40, 50, ${0.55 * amount})`); g.addColorStop(1, 'rgba(255, 40, 50, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0) || this.W, Math.abs(y1 - y0) || this.H);
+        };
+        const depth = Math.min(140, this.W * 0.12);
+        glow(0, 0, depth, 0, edges.left);
+        glow(this.W, 0, this.W - depth, 0, edges.right);
+        glow(0, this.H, 0, this.H - depth, edges.back);
+        ctx.restore();
     }
 
     drawFloor(now, stress) {
@@ -1082,6 +1336,20 @@ class View {
         this.faceTexture.needsUpdate = true;
     }
 
+    // The rival, faint and blue, where that earlier run was at this moment
+    drawShade(now) {
+        const at = gameRunning ? shade : null; // game.js
+        this.shade.visible = !!at;
+        if (!at) { this.shadeWas = null; return; }
+        const x = at.x - this.W / 2, z = at.y - this.H / 2, was = this.shadeWas || { x, z }, speed = Math.min(1, Math.hypot(x - was.x, z - was.z) / 3), hop = REDUCED_MOTION ? 0 : Math.abs(Math.sin(now / 55)) * 5 * speed;
+        this.shadeWas = { x, z };
+        this.shade.position.set(x, 12 * (0.3 + 1.93 * Math.cos(this.lean)) + hop, z - 4);
+        this.shade.rotation.set(this.lean, 0, (was.x - x) * 0.03);
+        this.shade.scale.setScalar(12);
+        this.put(this.discs, x, 1.1, z, 0, 0, 0, 20, 1, 20, this.color.set('#4f8fff'));
+        this.put(this.glows, x, 1.8, z, 0, 0, 0, 70, 1, 70, this.color.set('#1f4fb0'));
+    }
+
     // In the right hand, wherever that is right now
     carryTorch(now, lit) {
         this.torch.visible = lit;
@@ -1154,6 +1422,7 @@ class View {
         }
 
         this.carryTorch(now, !!this.set.torch && alive);
+        if (this.eyeRig.visible && this.eyeFlame) this.flame(this.eyeFlame.x, this.eyeFlame.y - 0.8, this.eyeFlame.z, 9, now);
         this.carryPack(rampaging ? 1 : coffee / COFFEE_FULL, !!this.set.pack);
         if (theme.cart && alive && !up) for (const hand of this.hands) { // on the handles
             const { side } = hand.userData, s = Math.sin(this.riderYaw), k = Math.cos(this.riderYaw);
@@ -1166,9 +1435,9 @@ class View {
         this.lamp.intensity = 170 + Heart.pulse * 200 * Heart.stress();
         if (this.set.torch) { this.lamp.color.lerp(COFFEE, 0.75); this.lamp.intensity += 210 + 40 * Math.sin(now / 70); }
         if (rampaging) this.put(this.glows, x, 2, z, 0, 0, 0, 150 + Heart.pulse * 30, 1, 150 + Heart.pulse * 30, this.color.set('#9a4a08'));
-        this.put(this.discs, x, 1.2, z, 0, 0, 0, safe ? 58 : 17, 1, safe ? 58 : 17, this.color.set(safe ? '#36d6ff' : '#ffffff'));
+        if (this.eye < 0.5) this.put(this.discs, x, 1.2, z, 0, 0, 0, safe ? 58 : 17, 1, safe ? 58 : 17, this.color.set(safe ? '#36d6ff' : '#ffffff'));
 
-        if (REDUCED_MOTION || !gameRunning) return;
+        if (REDUCED_MOTION || !gameRunning || this.eye > 0.3) return;
         let last = { x: playerPos.x + 5, y: playerPos.y + 5 };
         for (let i = trail.length - 1; i >= 0; i--) {
             const g = trail[i];

@@ -9,6 +9,8 @@ const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
 const DbSessions = require('./sessions');
 const payments = require('./payments');
+const play = require('./play');
+const pages = require('./pages');
 
 const app = express();
 app.set('trust proxy', 1); // the host's proxy ends HTTPS; needed to know that cookies may be marked secure
@@ -39,6 +41,8 @@ try { db.exec(`ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`); } 
 // Safe migration: add google_id column for OAuth users
 try { db.exec(`ALTER TABLE users ADD COLUMN google_id TEXT`); } catch (_) {}
 
+pages(app, req => preview(req)); // before sessions: files need none
+
 app.use(express.json({ verify: (req, _res, body) => { req.rawBody = body; } })); // PayPal signs the raw text of its webhooks
 if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET is not set: everybody is signed out at each restart (see .env.example)');
 app.use(session({
@@ -48,7 +52,6 @@ app.use(session({
   saveUninitialized: false,
   cookie: { maxAge: 7 * 24 * 60 * 60 * 1000, sameSite: 'lax', secure: 'auto' }
 }));
-app.use(express.static(path.join(__dirname, 'public')));
 
 // A fresh session id at every sign-in, so an id planted beforehand is worthless
 function signIn(req, user) {
@@ -113,8 +116,9 @@ app.post('/api/auth/logout', (req, res) => {
 
 // Current user
 app.get('/api/auth/me', (req, res) => {
-  if (!req.session.userId) return res.json({ user: null });
-  res.json({ user: { id: req.session.userId, username: req.session.username, country: req.session.country || '' } });
+  const local = process.env.HOST === '127.0.0.1'; // the Mac app: links to it lead nowhere
+  if (!req.session.userId) return res.json({ user: null, local });
+  res.json({ local, user: { id: req.session.userId, username: req.session.username, country: req.session.country || '' } });
 });
 
 // Submit score
@@ -243,6 +247,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
 });
 
 payments(app, db, requireAuth);
+const preview = play(app, db, requireAuth);
 
 const PORT = process.env.PORT || 3000;
 // HOST limits who can connect: the Mac app (desktop/) listens to its own Mac only

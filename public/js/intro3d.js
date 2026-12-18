@@ -46,11 +46,11 @@ const phoneScreen = () => M.canvasTexture(512, 960, c => {
     for (let i = 0; i < 5; i++) crayon('#ffc93c', 6, [345 + Math.cos(i * 0.7 + 0.2) * 48, 388 + Math.sin(i * 0.7 + 0.2) * 48], [345 + Math.cos(i * 0.7 + 0.2) * 68, 388 + Math.sin(i * 0.7 + 0.2) * 68]);
     // The two of them, holding hands
     for (const [x, y, r] of [[120, 350, 46], [212, 430, 31]]) {
-        c.fillStyle = '#ffdc1f'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
-        crayon('#e0a800', 7, ...circle(x, y, r));
+        c.fillStyle = M.LOOK.skin; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+        crayon('#' + new THREE.Color(M.LOOK.skin).multiplyScalar(0.8).getHexString(), 7, ...circle(x, y, r));
         for (const side of [-1, 1]) crayon('#4a2c14', 7, [x + side * r * 0.35, y - r * 0.2], [x + side * r * 0.35, y - r * 0.08]);
         crayon('#4a2c14', 6, [x - r * 0.4, y + r * 0.25], [x, y + r * 0.5], [x + r * 0.4, y + r * 0.25]);
-        for (const a of [-0.3, 0, 0.3]) crayon('#5b3413', 6, [x + a * r, y - r], [x + a * r * 2, y - r * 1.35]);
+        for (const a of [-0.3, 0, 0.3]) crayon(M.LOOK.hair, 6, [x + a * r, y - r], [x + a * r * 2, y - r * 1.35]);
         crayon('#2d6fd0', 10, [x, y + r], [x, 510]);
         for (const side of [-1, 1]) crayon('#2d6fd0', 9, [x, 510], [x + side * 14, 548]);
     }

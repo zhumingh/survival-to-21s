@@ -9,6 +9,7 @@ const scoreDisplay = document.getElementById('score');
 const highScoreDisplay = document.getElementById('highScore');
 const goalBar = document.getElementById('goalFill');
 const sceneDisplay = document.getElementById('sceneName');
+const questDisplay = document.getElementById('questHud');
 const dashIndicator = document.getElementById('dashIndicator');
 
 // ===== COUNTRY DATA =====
@@ -59,20 +60,20 @@ function countryName(code) {
 // ===== AUTH STATE =====
 let currentUser = null;
 let authMode = 'login';
+let localOnly = false; // inside the Mac app: a link to this address would lead nowhere
 
+// Nobody has to sign in to play: guests keep their progress in this browser (progress.js)
 async function checkAuth() {
     try {
-        const res = await fetch('/api/auth/me');
-        const data = await res.json();
+        const data = await (await fetch('/api/auth/me')).json();
+        localOnly = !!data.local;
         if (data.user) {
             currentUser = { ...data.user, country: data.user.country || '' };
-            onLoggedIn();
-        } else {
-            showAuthScreen();
+            await Progress.signedIn(currentUser.username);
         }
-    } catch {
-        showAuthScreen();
-    }
+    } catch { /* offline: play as a guest */ }
+    if (new URLSearchParams(location.search).has('googleError')) showAuthScreen();
+    else showLobby();
 }
 
 function showAuthScreen() {
@@ -89,16 +90,11 @@ function showAuthScreen() {
     }
 }
 
-function onLoggedIn() {
+async function onLoggedIn() {
+    await Progress.signedIn(currentUser.username);
     document.getElementById('authScreen').style.display = 'none';
-    document.getElementById('loggedInUsername').textContent = currentUser.username;
-    const flag = countryFlag(currentUser.country);
-    document.getElementById('currentUserDisplay').textContent =
-        (flag ? flag + ' ' : '') + currentUser.username;
-
-    document.getElementById('gameInstructions').style.display = 'flex';
-    showScenes();
-    Shop.load().then(showScenes);
+    if (authMode === 'register') document.getElementById('authToggleBtn').click(); // whoever comes next most likely has an account
+    showLobby();
 }
 
 // ===== PASSWORD STRENGTH =====
@@ -232,7 +228,8 @@ document.getElementById('authSubmit').addEventListener('click', async () => {
         const data = await res.json();
         if (!res.ok) { errorEl.textContent = data.error; return; }
         currentUser = { username: data.username, country: data.country || '' };
-        onLoggedIn();
+        if (authMode === 'register') Track.event('signup');
+        await onLoggedIn();
     } catch {
         errorEl.textContent = 'Connection error. Please try again.';
     } finally {
@@ -296,11 +293,11 @@ document.getElementById('authConfirmPassword').addEventListener('keydown', e => 
 document.getElementById('logoutBtn').addEventListener('click', async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     currentUser = null;
+    Progress.signedOut();
     document.getElementById('authUsername').value = '';
     document.getElementById('authPassword').value = '';
     document.getElementById('authError').textContent = '';
-    document.getElementById('gameInstructions').style.display = 'none';
-    showAuthScreen();
+    showLobby();
 });
 
 // ===== LEADERBOARD =====
@@ -338,7 +335,7 @@ async function loadLeaderboardTab(tab) {
     try {
         const urlMap = { global: '/api/leaderboard', mine: '/api/scores/me', countries: '/api/leaderboard/countries' };
         const res = await fetch(urlMap[tab]);
-        if (res.status === 401) { contentEl.textContent = 'Login to see your scores.'; return; }
+        if (res.status === 401) { contentEl.textContent = 'Sign in, and every run is listed here.'; return; }
         const rows = await res.json();
 
         const empty = { global: 'No scores yet. Be the first!', mine: 'No scores yet. Play a game!', countries: 'No country data yet.' };
@@ -421,6 +418,16 @@ let milestoneTimer = null;
 // Each level has its own clock for events, boss stages and its goal; holding on until the goal opens the next level.
 let level = 1, theme = LEVELS[1];
 const LAST_LEVEL = Object.keys(LEVELS).length; // after its goal the run goes on forever
+
+// What kind of run this is (runs.js): the story, today's run, or a race against a shadow.
+// seed: which enemies come when; ease: share of the usual crowd; rule: a key of RULES; rival: { name, ms, ghost }
+let run = { kind: 'story', seed: 1, ease: 1, rule: '', rival: null };
+const rule = () => RULES[run.rule] || {};
+let spawned = 0, rings = 0;   // how many the seed has decided so far in this level
+let shade = null;             // where the rival is right now, or null
+let passed = false;           // outlasted the rival
+let tally = {};               // what happened in this level, for its quest
+let brought = [], freshStars = 0; // in this run: levels whose keepsake came home, and new stars of the current level
 let startedAt = 0;    // where this run began: 0, or the start of the level it continued from
 let levelStart = 0;   // when the current level began
 let levelAiMs = 0;    // aiMs when the level began
@@ -430,7 +437,12 @@ let songNotes = [];   // level 4: { at, pitch } of every note played by a near m
 const levelMs = () => currentElapsedMs - levelStart;
 const MAX_ENEMIES = 200;
 // Enemies for this screen: a phone has less room to dodge in
-const crowd = n => Math.min(MAX_ENEMIES, Math.round(n * Math.max(0.35, Math.min(1.6, gameArea.clientWidth * gameArea.clientHeight / 921600))));
+const crowd = n => Math.min(MAX_ENEMIES, Math.round(n * pressure() * Math.max(0.35, Math.min(1.6, gameArea.clientWidth * gameArea.clientHeight / 921600))));
+// 0 … 0.5: how gentle this run is (Progress.ease). Fewer enemies alone hardly help a beginner, who loses to speed,
+// the ring and the boss: so everything also moves slower, rings have wider gaps, and last chances come sooner and last longer
+const gentle = () => 1 - run.ease;
+// Today's run and races go on after the goal, and it gets fuller
+const pressure = () => run.ease * (rule().crowd || 1) * (run.kind === 'story' ? 1 : 1 + Math.max(0, Math.min(1, (levelMs() - theme.goal) / 40000)));
 
 // Dash
 let isDashing = false;
@@ -476,8 +488,12 @@ const WIFI_DURATION  = 1800;
 let eventQueue = [], nextEventAt, nextClutchAt, wifiUntil = 0, nextDayAt, dayIndex = -1, weeksSurvived = 0;
 
 // High score (local)
-let highScore = parseInt(localStorage.getItem('dodge_highscore') || '0');
-highScoreDisplay.textContent = `Best: ${highScore}s`;
+let highScore = 0;
+function showBest() {
+    highScore = Math.floor(Progress.data.best / 1000);
+    highScoreDisplay.textContent = run.rival ? `${run.rival.name}: ${fmtScore(run.rival.ms)}` : run.kind === 'daily' ? `Today: ${Daily.state?.me ? fmtScore(Daily.state.me.ms) : '—'}` : `Best: ${highScore}s`;
+}
+showBest();
 
 // Player
 let playerPath = [];
@@ -490,8 +506,28 @@ player.style.transform = `translate(${playerPos.x}px, ${playerPos.y}px)`;
 // Keys
 let keys = { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
 
+// Through your own eyes (V): the camera sits in the player's head. ↑ ↓ then mean forward and back,
+// ← → step aside and turn you as you go; the AI and a finger turn the eyes toward where they take you.
+// Only the 3D view has eyes. The rules don't change: you just see less of the room
+const EYE_TURN = 2.7; // radians per second while ← or → is held
+let eyeView = localStorage.getItem('survival_eye') === '1';
+let eyeYaw = 0;       // where the eyes look: 0 = up the arena, clockwise
+const eyesOpen = () => eyeView && !!window.View3D;
+function toggleEye() {
+    if (!window.View3D) return;
+    eyeView = !eyeView;
+    try { localStorage.setItem('survival_eye', eyeView ? '1' : '0'); } catch { /* private mode */ }
+    eyeYaw = Math.atan2(heading.x, -heading.y);
+    eyeButton.classList.toggle('on', eyeView);
+    if (gameRunning) showMilestone(eyeView ? '👁 THROUGH YOUR OWN EYES' : '🎥 FROM ABOVE', 900);
+}
+const eyeButton = document.getElementById('eyeBtn');
+eyeButton.classList.toggle('on', eyeView);
+eyeButton.addEventListener('click', toggleEye);
+
 document.addEventListener('keydown', (event) => {
     if (event.key in keys) keys[event.key] = true;
+    if (event.key.toLowerCase() === 'v' && !event.repeat && !event.target.closest?.('input, textarea, select')) toggleEye();
     // A held Space must not spend the clutch: that has to be a fresh press
     if (event.key === ' ' && !(clutchLeft > 0 && event.repeat)) triggerDash();
     if (event.key.toLowerCase() === 'e') triggerRampage();
@@ -528,7 +564,7 @@ function setTouchTarget(touch) {
 
 // Second finger (or any new tap during a clutch) = dash, or rampage when the coffee is full
 gameArea.addEventListener('touchstart', e => {
-    if (e.target.closest('#muteBtn, #backToIndex, #aiHud')) return; // let these receive their own events
+    if (e.target.closest('#muteBtn, #eyeBtn, #backToIndex, #aiHud')) return; // let these receive their own events
     e.preventDefault();
     if (clutchLeft > 0) triggerDash();
     else if (e.touches.length > 1) { if (!triggerRampage()) triggerDash(); }
@@ -548,6 +584,7 @@ function triggerDash() {
     if (!gameRunning) return;
     if (clutchLeft > 0) surviveClutch();
     else if (isDashing || currentElapsedMs < dashReadyAt) return;
+    else count('dashes');
 
     isDashing   = true;
     dashUntil   = currentElapsedMs + DASH_DURATION;
@@ -559,16 +596,17 @@ function triggerDash() {
 // ===== CLUTCH (last-chance slow motion) =====
 function startClutch(killer) {
     clutchReady  = false;
-    clutchLeft   = CLUTCH_WINDOW;
+    clutchLeft   = CLUTCH_WINDOW * (1 + 1.4 * gentle());
     clutchKiller = killer;
     gameArea.classList.add('clutch');
-    showMilestone(TOUCH ?'TAP!!! TAP!!!' : 'SPACE!!! SPACE!!!', CLUTCH_WINDOW);
+    showMilestone(TOUCH ?'TAP!!! TAP!!!' : 'SPACE!!! SPACE!!!', clutchLeft);
     Sfx.clutch();
 }
 
 function surviveClutch() {
     clutchLeft = 0;
     clutchSaves++;
+    count('clutches');
     nerve += 250;
     invincibleUntil = currentElapsedMs + 900;
     gameArea.classList.remove('clutch');
@@ -589,12 +627,14 @@ function triggerRampage() {
     showMilestone(theme.shouts.rampage || '☕ CAFFEINE RAMPAGE!!!', 1000);
     FX.shake(6);
     Sfx.fanfare();
+    count('rampages');
     return true;
 }
 
 function bowlOver(e) {
     const cx = e.x + e.size / 2, cy = e.y + e.size / 2;
     bowled++;
+    count('bowled');
     nerve += 20;
     FX.burst(cx, cy, ['#fff', '#6ea8ff', '#ffd700'], 8, 0.35);
     if (bowled % 2) FX.pop(cx, cy - 10 - Math.random() * 40, pick(theme.lines.bowled), '#7cff6b', 13);
@@ -608,8 +648,10 @@ function graze(e) {
     combo = currentElapsedMs < comboUntil ? combo + 1 : 1;
     comboUntil  = currentElapsedMs + COMBO_WINDOW;
     bestCombo   = Math.max(bestCombo, combo);
+    count('grazes');
+    count('combo', Math.max(tally.combo || 0, combo));
     nerve      += 10 * combo;
-    coffee      = Math.min(COFFEE_FULL, coffee + 14 + 2 * Math.min(combo, 6)); // ~5 near misses per cup
+    coffee      = Math.min(COFFEE_FULL, coffee + (14 + 2 * Math.min(combo, 6)) * (rule().coffee || 1)); // ~5 near misses per cup
     dashReadyAt -= GRAZE_DASH_REFUND;
     let word = pick(theme.lines.graze);
     if (theme.song) { // this near miss is the next note of the song
@@ -684,9 +726,9 @@ let trail = [];                 // recent { x, y, at }, drawn as afterimages
 let onBeatKick = false;         // the current kick started on the beat (theme.beatMs)
 let cart = { x: 0, y: 0 };      // velocity of something heavy being pushed (theme.cart)
 
-// Position within the beat, 0..1; on it means within 100ms either side
+// Position within the beat, 0..1; on it means within 80ms either side (100 was hit by chance too often)
 const beatPhase = () => theme.beatMs ? levelMs() % theme.beatMs / theme.beatMs : 0;
-const onBeat = () => !!theme.beatMs && (beatPhase() < 100 / theme.beatMs || beatPhase() > 1 - 100 / theme.beatMs);
+const onBeat = () => !!theme.beatMs && (beatPhase() < 80 / theme.beatMs || beatPhase() > 1 - 80 / theme.beatMs);
 
 function movePlayer(dt = 50) {
     const kick = currentElapsedMs < kickUntil ? (onBeatKick ? 1.9 : KICK_BOOST) : 1;
@@ -706,6 +748,13 @@ function movePlayer(dt = 50) {
         const d   = Math.sqrt(tdx * tdx + tdy * tdy);
         const reach = Math.min(step, d); // land on the finger instead of jittering around it
         if (d > 2) { dx = (tdx / d) * reach; dy = (tdy / d) * reach; }
+    } else if (eyesOpen()) { // forward is wherever you look
+        const ahead = keys.ArrowUp - keys.ArrowDown, side = keys.ArrowRight - keys.ArrowLeft;
+        eyeYaw += side * EYE_TURN * dt / 1000;
+        const f = { x: Math.sin(eyeYaw), y: -Math.cos(eyeYaw) }, norm = ahead && side ? Math.SQRT1_2 : 1;
+        dx = (f.x * ahead - f.y * side) * step * norm;
+        dy = (f.y * ahead + f.x * side) * step * norm;
+        if (!dx && !dy) heading = f; // a dash from standstill goes where you look
     } else {
         if (keys.ArrowUp)    dy -= step;
         if (keys.ArrowDown)  dy += step;
@@ -714,6 +763,10 @@ function movePlayer(dt = 50) {
         if (dx !== 0 && dy !== 0) { dx /= Math.sqrt(2); dy /= Math.sqrt(2); }
     }
     if (isDashing && !dx && !dy) { dx = heading.x * step; dy = heading.y * step; }
+    if (eyesOpen() && (autopilot || touchTarget) && Math.hypot(dx, dy) > 0.5) { // the eyes follow the feet
+        const want = Math.atan2(dx, -dy);
+        eyeYaw += Math.atan2(Math.sin(want - eyeYaw), Math.cos(want - eyeYaw)) * (1 - Math.exp(-dt / 220));
+    }
     if (theme.cart && !isDashing) { // heavy: gathers speed, rolls on, and turns wide
         const grip = 1 - Math.exp(-dt / 95), perTick = dt / 50 || 1;
         cart.x += (dx / perTick - cart.x) * grip;
@@ -729,13 +782,13 @@ function movePlayer(dt = 50) {
         if (!wasMoving || dir.x * heading.x + dir.y * heading.y < 0.5) { // set off, or turned 60°+
             onBeatKick = onBeat() && !autopilot;
             kickUntil = currentElapsedMs + (onBeatKick ? 190 : KICK_DURATION);
-            if (onBeatKick) { FX.ring(playerPos.x + 5, playerPos.y + 5, 60, '#ff9ad0'); Sfx.tone('sine', 880, 1320, 0.09, 0.14); coffee = Math.min(COFFEE_FULL, coffee + 2); }
+            if (onBeatKick) { count('beats'); FX.ring(playerPos.x + 5, playerPos.y + 5, 60, '#ff9ad0'); Sfx.tone('sine', 880, 1320, 0.09, 0.14); coffee = Math.min(COFFEE_FULL, coffee + 2); }
             FX.burst(playerPos.x + 5 - dir.x * 10, playerPos.y + 5 - dir.y * 10, ['#777', '#aaa'], 4, 0.08);
         }
         heading = dir;
     }
     wasMoving = moved > 0;
-    animatePlayer(dt, moved / (dt / 50) / WALK_SPEED);
+    animatePlayer(dt, dt > 0 ? moved / (dt / 50) / WALK_SPEED : 0); // a frame of no time would make the spring NaN, and the player vanish
 
     playerPos.x = Math.max(0, Math.min(gameArea.clientWidth - player.clientWidth, playerPos.x + dx));
     playerPos.y = Math.max(0, Math.min(gameArea.clientHeight - player.clientHeight, playerPos.y + dy));
@@ -787,7 +840,13 @@ function drawTrail() {
 const SAFE_SPAWN_DISTANCE = 140;
 
 function createEnemy() {
+    const random = seeded(run.seed, level, spawned++); // the same seed sends the same enemy at the same moment
     if (enemies.length >= crowd(theme.pace.crowd)) return;
+
+    const [small, medium] = rule().sizes || [0.8, 0.9], sz = random();
+    const size = sz < small ? 10 : sz < medium ? 20 : 30;
+    const type = size === 10 ? 'email' : size === 20 ? 'call' : 'meeting', look = theme.look[type];
+    const emoji = look[Math.floor(random() * look.length)], xSpeed = (random() - 0.5) * 6, ySpeed = (random() - 0.5) * 6;
 
     const centerX = gameArea.clientWidth / 2;
     const centerY = gameArea.clientHeight / 2;
@@ -796,8 +855,8 @@ function createEnemy() {
     // Re-roll spots on top of the player (unfair) or already out of range (camping a corner was free)
     let ex, ey;
     for (let attempt = 0; attempt < 8; attempt++) {
-        const angle = Math.random() * 2 * Math.PI;
-        const dist  = minDist + Math.random() * minDist;
+        const angle = random() * 2 * Math.PI;
+        const dist  = minDist + random() * minDist;
         ex = Math.max(0, Math.min(gameArea.clientWidth - 10,  centerX + Math.cos(angle) * dist));
         ey = Math.max(0, Math.min(gameArea.clientHeight - 10, centerY + Math.sin(angle) * dist));
         const toPlayer = Math.hypot(ex - playerPos.x, ey - playerPos.y);
@@ -805,11 +864,7 @@ function createEnemy() {
         if (attempt === 7) return;
     }
 
-    const sz   = Math.random();
-    const size = sz < 0.8 ? 10 : sz < 0.9 ? 20 : 30;
-    const type = size === 10 ? 'email' : size === 20 ? 'call' : 'meeting';
-
-    enemies.push({ type, emoji: pick(theme.look[type]), x: ex, y: ey, size, xSpeed: (Math.random() - 0.5) * 6, ySpeed: (Math.random() - 0.5) * 6 });
+    enemies.push({ type, emoji, x: ex, y: ey, size, xSpeed, ySpeed });
 }
 
 // Difficulty ramp: one more deadline every 5 seconds, promoted from an email the player can see coming
@@ -862,8 +917,8 @@ function updateEnemies(dt = 50) {
     const pcy      = py + PLAYER_SIZE / 2;
     const now      = currentElapsedMs;
     const maxDim   = Math.max(gameArea.clientWidth, gameArea.clientHeight);
-    const dtScale  = dt / 50;
-    const rampaging  = now < rampageUntil;
+    const dtScale  = dt / 50 * (1 - 0.7 * gentle());
+    const rampaging = now < rampageUntil;
     const invincible = isDashing || clutchLeft > 0 || now < invincibleUntil;
     const buffering  = now < wifiUntil;
     let danger  = 0;
@@ -876,7 +931,7 @@ function updateEnemies(dt = 50) {
         const isBoss   = enemyObj.type === 'boss';
         const isBullet = enemyObj.type === 'replyall';
         if (centerDist < DODGE_RADIUS / 2) enemyObj.threatened = true;
-        else if (centerDist > DODGE_RADIUS && enemyObj.threatened) { enemyObj.threatened = false; enemiesDodged++; }
+        else if (centerDist > DODGE_RADIUS && enemyObj.threatened) { enemyObj.threatened = false; enemiesDodged++; count('dodged'); }
 
         // Cull if drifted too far (or, for a reply-all, once it has flown through)
         if (isBullet ? now > enemyObj.expiresAt : !isBoss && centerDist > maxDim / 2) return false;
@@ -952,7 +1007,7 @@ function runEvents() {
     const now = currentElapsedMs;
 
     if (now >= nextEventAt) {
-        const kind = eventQueue.shift()?.[1] || pick(['ring', 'freeze']);
+        const kind = eventQueue.shift()?.[1] || (seeded(run.seed, 50, Math.round(levelMs() / 1000))() < 0.5 ? 'ring' : 'freeze');
         nextEventAt = eventQueue.length ? levelStart + eventQueue[0][0] * 1000 : now + EVENT_INTERVAL;
         if (kind === 'ring') startReplyAll();
         else {
@@ -962,15 +1017,15 @@ function runEvents() {
         }
     }
 
-    if (now >= nextClutchAt) { nextClutchAt = now + theme.pace.clutchEvery; clutchReady = true; }
+    if (now >= nextClutchAt) { nextClutchAt = now + theme.pace.clutchEvery * run.ease; clutchReady = rule().clutch !== false; }
     if (now >= nextDayAt) startNextDay();
 }
 
 // A ring of emails closes in on the player, with one gap to escape through
 function startReplyAll() {
-    const RADIUS = 230, COUNT = 22, GAP = 1.9; // gap in radians
+    const RADIUS = 230, GAP = 1.9 + 2.2 * gentle(), COUNT = Math.round(22 * (Math.PI * 2 - GAP) / (Math.PI * 2 - 1.9)); // gap in radians
     const cx = playerPos.x + PLAYER_SIZE / 2, cy = playerPos.y + PLAYER_SIZE / 2;
-    const gapStart = Math.random() * Math.PI * 2;
+    const gapStart = seeded(run.seed, 60, rings++)() * Math.PI * 2;
     for (let i = 0; i < COUNT; i++) {
         const a = gapStart + GAP + (Math.PI * 2 - GAP) * i / (COUNT - 1);
         enemies.push({
@@ -997,7 +1052,7 @@ function startNextDay() {
         weeksSurvived++;
         dayIndex  = -1;
         nextDayAt = currentElapsedMs + 8000;
-        clutchReady = true;
+        clutchReady = rule().clutch !== false;
         showMilestone(theme.shouts.clear, 2000);
         Sfx.fanfare();
         return;
@@ -1182,6 +1237,7 @@ function drawFrame() {
     if (window.View3D) { // the 3D scene is underneath; this canvas only carries the text
         View3D.render();
         FX.draw(gameCtx, gameArea.clientWidth);
+        View3D.drawEyeHud(gameCtx);
         return;
     }
 
@@ -1225,6 +1281,14 @@ function drawHud() {
     aiButton.classList.toggle('offline', !!theme.offline);
     aiButton.lastElementChild.dataset.says = theme.offline || '';
     aiButton.classList.toggle('trying', !!theme.offline && aiHeld);
+    if (run.kind === 'story') {
+        const { got, progress, text } = questLine(), line = `${got ? '★' : '☆'} ${progress}`;
+        if (questDisplay.dataset.line !== line + level) {
+            questDisplay.dataset.line = line + level;
+            questDisplay.innerHTML = `<b>${line}</b> <span>${text}</span>`;
+            questDisplay.classList.toggle('got', !!got);
+        }
+    } else if (questDisplay.dataset.line) { questDisplay.dataset.line = questDisplay.textContent = ''; }
     player.classList.toggle('dashing', isDashing);
     player.classList.toggle('rampage', rampaging);
     player.classList.toggle('protected', !rampaging && currentElapsedMs < invincibleUntil);
@@ -1233,8 +1297,8 @@ function drawHud() {
     dashIndicator.style.width = `${100 * (1 - dashLeft / DASH_COOLDOWN)}%`;
 
     const full = coffee >= COFFEE_FULL;
-    const level = rampaging ? (rampageUntil - currentElapsedMs) / RAMPAGE_DURATION : coffee / COFFEE_FULL;
-    document.getElementById('coffeeIndicator').style.width = `${100 * level}%`;
+    const filled = rampaging ? (rampageUntil - currentElapsedMs) / RAMPAGE_DURATION : coffee / COFFEE_FULL;
+    document.getElementById('coffeeIndicator').style.width = `${100 * filled}%`;
     document.getElementById('coffeeHint').textContent =
         (theme.fuel || '☕') + (!full ? '' : TOUCH ? ' 2 fingers: rampage!' : ' Press E!');
     document.getElementById('coffeeHud').classList.toggle('full', full);
@@ -1264,15 +1328,17 @@ function gameLoop(timestamp) {
     const reached = levelMs() >= theme.goal, second = Math.floor(levelMs() / 1000);
     goalBar.style.transform = `scaleX(${Math.min(1, levelMs() / theme.goal)})`;
     goalBar.classList.toggle('done', reached);
-    sceneDisplay.textContent = `${level} · ${theme.name}  ${reached ? '∞' : `${second}/${theme.goal / 1000}s`}`;
+    sceneDisplay.textContent = `${rule().name ? `${rule().icon} ${rule().name}` : `${level} · ${theme.name}`}  ${reached ? '∞' : `${second}/${theme.goal / 1000}s`}`;
 
     if (reached && !ending) { reachGoal(); return; }
+    Shadow.record(levelMs(), (playerPos.x + 5) / gameArea.clientWidth, (playerPos.y + 5) / gameArea.clientHeight);
+    if (run.rival) followRival();
     if (theme.milestones[second] && !milestoneShown.has(second)) {
         milestoneShown.add(second);
         showMilestone(theme.milestones[second], 1400);
     }
 
-    if (currentElapsedMs >= nextSpawnAt)   { nextSpawnAt   = currentElapsedMs + theme.pace.spawnEvery; createEnemy(); promoteDeadline(); }
+    if (currentElapsedMs >= nextSpawnAt)   { nextSpawnAt   = currentElapsedMs + theme.pace.spawnEvery / pressure(); createEnemy(); promoteDeadline(); }
     if (currentElapsedMs >= nextChatterAt) { nextChatterAt = currentElapsedMs + 1500; chatter(); }
     if (currentElapsedMs >= nextHelperAt)  { nextHelperAt  = currentElapsedMs + 5000; createHelper(); }
     if (helperPos && currentElapsedMs >= helperPos.until) helperPos = null;
@@ -1286,6 +1352,7 @@ function gameLoop(timestamp) {
     if (!gameRunning) return; // died this tick: keep the final scene on screen
 
     Heart.update(realDt, danger, autopilot);
+    Coach.update(danger);
     drawHud();
     rafId = requestAnimationFrame(gameLoop);
 }
@@ -1297,8 +1364,9 @@ async function pauseForFilm(film, ...args) {
     if (!window.View3D) return;
     pauseMusic();
     Ambience.quiet();
-    await View3D[film](...args);
+    const result = await View3D[film](...args);
     playMusic();
+    return result;
 }
 
 function resumeRun() {
@@ -1306,21 +1374,99 @@ function resumeRun() {
     rafId = requestAnimationFrame(gameLoop);
 }
 
+// The shadow of an earlier run is beside you for as long as that run lasted
+function followRival() {
+    const at = Shadow.at(run.rival.ghost, levelMs());
+    shade = at && levelMs() < run.rival.ms ? { x: at.x * gameArea.clientWidth, y: at.y * gameArea.clientHeight } : null;
+    if (passed || levelMs() <= run.rival.ms) return;
+    passed = true;
+    showMilestone(`YOU OUTLASTED ${run.rival.name.toUpperCase()}!`, 1600);
+    FX.confetti(playerPos.x, playerPos.y);
+    Sfx.fanfare();
+}
+
+// ===== STARS =====
+// Notes that something happened in this level, and whether that was what its quest asked for
+function count(what, value = (tally[what] || 0) + 1) {
+    tally[what] = value;
+    const { quest } = theme;
+    if (run.kind !== 'story' || quest.count !== what || value < quest.of || tally.quest) return;
+    tally.quest = true;
+    award(STAR.quest);
+    showMilestone('★ QUEST DONE! ★', 1400);
+    FX.burst(playerPos.x + 5, playerPos.y + 5, ['#ffd700', '#fff0a0'], 40, 0.45);
+    Sfx.fanfare();
+}
+
+function award(bits) {
+    const fresh = Progress.earn(theme.key, bits);
+    freshStars |= fresh;
+    if (fresh) Track.event('quest', { level: theme.key, kind: run.kind, ms: Math.round(levelMs()), detail: `star.${fresh}` });
+}
+
+function questLine() {
+    const { quest } = theme, got = quest.none ? !tally[quest.none] : tally.quest, had = (Progress.data.stars[theme.key] || 0) & STAR.quest;
+    return { got: got || had, text: quest.text, progress: quest.none ? (tally[quest.none] ? '✕' : '✓') : `${Math.min(quest.of, tally[quest.count] || 0)}/${quest.of}` };
+}
+
+// The first run teaches as it goes, one line at a time, and each line only until it was done once
+const Coach = {
+    line: '', since: 0,
+    update(danger) {
+        const el = document.getElementById('coach'), say = text => { if (text !== this.line) { this.line = text; el.textContent = text; el.classList.toggle('on', !!text); } };
+        const done = word => Progress.has('learned', word), story = run.kind === 'story';
+        if (!done('move')) { // walked is measured by the path, so this works for keys and fingers alike
+            if (Math.hypot(playerPos.x - playerPath[0].x, playerPos.y - playerPath[0].y) > 90) Progress.add('learned', 'move');
+            return say(TOUCH ? 'Drag anywhere: you follow your finger' : '←  ↑  ↓  →   to move. Don’t get touched');
+        }
+        if (!done('dash')) {
+            if (tally.dashes) Progress.add('learned', 'dash');
+            return say(danger > 0.12 && currentElapsedMs >= dashReadyAt ? (TOUCH ? 'Tap with a second finger: dash right through them' : 'SPACE: dash right through them') : '');
+        }
+        if (!done('graze')) {
+            if (!tally.grazes) return say('');
+            this.since ||= currentElapsedMs;
+            if (currentElapsedMs - this.since > 3500 || currentElapsedMs < this.since) { this.since = 0; Progress.add('learned', 'graze'); }
+            return say('Near misses fill your coffee ☕ Full cup? Bowl them over');
+        }
+        if (run.rule) return say(levelMs() > 600 && levelMs() < 4600 ? `${rule().icon} ${rule().text}` : '');
+        say(story && levelMs() > 1900 && levelMs() < 5200 && !((Progress.data.stars[theme.key] || 0) & STAR.quest) ? `☆ ${theme.quest.text}` : '');
+    },
+    hide() { this.line = ''; document.getElementById('coach').classList.remove('on'); }
+};
+
 // Held on long enough. What the film shows depends on who did the running. Then the next level begins,
 // or, after the last one, the run simply goes on
 async function reachGoal() {
+    if (run.kind !== 'story') { // no film, no next scene: from here on it is about how long
+        ending = 'self';
+        Track.event('goal', { level: theme.key, kind: run.kind, ms: Math.round(levelMs()), detail: 'self' });
+        showMilestone('HOME! NOW KEEP GOING!', 1800);
+        FX.confetti(playerPos.x, playerPos.y);
+        Sfx.fanfare();
+        resumeRun();
+        return;
+    }
     // The last level has no AI: its ending looks back at the whole run
     const share = theme.offline ? aiMs / (currentElapsedMs - startedAt) : (aiMs - levelAiMs) / levelMs();
     ending = share < 0.1 ? 'self' : share < 0.65 ? 'both' : 'ai';
     endingLine = theme.endings[ending];
     if (!scenesDone.includes(theme.name)) scenesDone.push(theme.name);
+    Track.event('goal', { level: theme.key, kind: 'story', ms: Math.round(levelMs()), detail: ending });
+    const alone = theme.offline ? !tally.clutches : aiMs === levelAiMs, quest = theme.quest.none && !tally[theme.quest.none] && aiMs === levelAiMs;
+    const got = STAR.there | (alone ? STAR.alone : 0) | (quest || tally.quest ? STAR.quest : 0); // in this run
+    award(got);
+    if (ending === 'self') Progress.won(theme.key);
+    if (ending !== 'ai' && Progress.add('home', theme.key)) { brought.push(level); Track.event('home', { level: theme.key }); } // what it carried home, you did not bring
     // Got there on your own feet: the next level stays open. If the AI ran, say so in the results
     if (level < LAST_LEVEL && !Shop.isOpenLevel(level + 1)) {
         if (ending === 'self') { Shop.reached(level + 1); opened.push(LEVELS[level + 1].name); }
         else notOpened = LEVELS[level + 1].name;
     }
-    await pauseForFilm('playGoal', ending);
+    const film = await pauseForFilm('playGoal', ending);
+    await Ceremony.show(film, got); // a moment to take in, and to keep
     if (level < LAST_LEVEL) { startLevel(level + 1); return; }
+    playMusic();
     clutchReady = true;
     // Nobody should come back from a film into a crowd
     enemies.forEach(e => FX.fly(e, playerPos.x, playerPos.y));
@@ -1335,6 +1481,15 @@ async function reachGoal() {
 function enterLevel(n) {
     level = n;
     theme = LEVELS[n];
+    if (run.rule) theme = { ...theme, ...SHORT, ...rule().theme, pace: { ...theme.pace, ...rule().pace } };
+    else if (run.kind === 'race') theme = { ...theme, offline: 'Not in a race' };
+    else run.ease = Progress.ease(theme.key);
+    spawned = rings = 0;
+    tally = {};
+    freshStars = 0;
+    shade = null;
+    passed = false;
+    Shadow.path = [];
     levelAiMs = aiMs;
     ending = null;
     enemies = [];
@@ -1347,10 +1502,10 @@ function enterLevel(n) {
     eventQueue   = [...theme.events];
     nextEventAt  = now + eventQueue[0][0] * 1000;
     nextDayAt    = now + theme.week.from * 1000;
-    nextClutchAt = now + theme.pace.clutchEvery;
+    nextClutchAt = now + theme.pace.clutchEvery * run.ease;
     wifiUntil = weeksSurvived = 0;
     dayIndex  = -1;
-    clutchReady = true;
+    clutchReady = rule().clutch !== false;
 }
 
 function spawnFirstEnemies() {
@@ -1367,12 +1522,13 @@ async function startLevel(n) {
     await pauseForFilm('playEnter');
     spawnFirstEnemies();
     invincibleUntil = currentElapsedMs + 1000;
+    Track.event('start', { level: theme.key, kind: 'story', detail: 'next' });
     announceLevel();
     resumeRun();
 }
 
 function announceLevel() {
-    showMilestone(`${level}. ${theme.name.toUpperCase()} — HOLD ON ${theme.goal / 1000}s`, 1800);
+    showMilestone(rule().name ? `${rule().icon} ${rule().name.toUpperCase()} — HOLD ON` : run.rival ? `OUTLAST ${run.rival.name.toUpperCase()}: ${fmtScore(run.rival.ms)}` : `${level}. ${theme.name.toUpperCase()} — HOLD ON ${theme.goal / 1000}s`, 1800);
 }
 
 
@@ -1404,24 +1560,17 @@ function endGame(killer) {
     const livedMs   = Math.round(currentElapsedMs - startedAt - aiMs);
     const livedSecs = livedMs / 1000;
 
-    const causeOfDeath = pick(theme.lines.death[killer.type]);
-    const shortOfBest  = highScore - livedSecs;
-    const shortOfGoal  = (theme.goal - levelMs()) / 1000;
-    const hook = endingLine && aiMs > finalMs * 0.1 ? `${Math.floor(finalSecs)} seconds passed. How many were yours?`
-        : highScore === 0 || shortOfBest <= -1 ? '🏆 NEW PERSONAL BEST!'
-        : shortOfBest > 0 && shortOfBest < 3 ? `Only ${shortOfBest.toFixed(1)}s off your best. ONE more go.`
-        : shortOfGoal > 0 ? `${shortOfGoal.toFixed(1)}s short of ${level < LAST_LEVEL ? 'the next scene' : 'first light'}. You can take them.`
-        : 'You have seen it all. And still you run.';
+    Coach.hide();
+    shade = null;
+    const story = run.kind === 'story', inLevel = Math.round(levelMs());
+    const short = { best: highScore - livedSecs, goal: ending ? 0 : (theme.goal - levelMs()) / 1000 };
+    const record = story && livedMs > Progress.data.best;
+    if (record) { Progress.data.best = livedMs; Progress.save(); showBest(); }
+    if (story && !ending) Progress.lost(theme.key); // gentler after three in a row (Progress.ease)
+    Track.event('end', { level: theme.key, kind: run.kind, ms: inLevel, detail: killer.type });
 
-    // Update local high score
-    if (Math.floor(livedSecs) > highScore) {
-        highScore = Math.floor(livedSecs);
-        localStorage.setItem('dodge_highscore', highScore);
-        highScoreDisplay.textContent = `Best: ${highScore}s`;
-    }
-
-    // Submit score to server
-    if (currentUser) {
+    // Only the story counts for the all-time leaderboard; today's run has its own
+    if (story && currentUser) {
         fetch('/api/scores', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1429,158 +1578,19 @@ function endGame(killer) {
         }).catch(console.error);
     }
 
-    // ── Star rating ──────────────────────────────────────────────────
-    let stars, rank, rankColor;
-    if (livedSecs >= 93)      { stars = 5; rank = 'LEGENDARY';    rankColor = '#FF6EC7'; }
-    else if (livedSecs >= 52) { stars = 4; rank = 'UNSTOPPABLE';  rankColor = '#FFD700'; }
-    else if (livedSecs >= 21) { stars = 3; rank = 'IMPRESSIVE';   rankColor = '#00CFFF'; }
-    else if (livedSecs >= 10) { stars = 2; rank = 'KEEP GOING';   rankColor = '#aaa'; }
-    else                      { stars = 1; rank = 'JUST STARTED'; rankColor = '#777'; }
-
-    // ── Badges ───────────────────────────────────────────────────────
-    const badgeHTML = [
-        ...scenesDone.map(name => `✓ ${name.toUpperCase()}`),
-        clutchSaves && `🫀 CLUTCH ×${clutchSaves}`,
-        bowled && `☕ ${bowled} BOWLED OVER`,
-        weeksSurvived && `🎉 SAW FRIDAY ×${weeksSurvived}`
-    ].filter(Boolean)
-        .map((text, i) => `<span class="go-badge" style="animation-delay:${0.5 + i * 0.12}s">${text}</span>`)
-        .join('');
-
-    // ── Overlay ──────────────────────────────────────────────────────
-    const overlay = document.createElement('div');
-    overlay.className = 'go-overlay';
-    overlay.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.75);z-index:1000;';
-    document.body.appendChild(overlay);
-
-    // ── Panel ────────────────────────────────────────────────────────
-    const panel = document.createElement('div');
-    panel.className = 'go-panel';
-    panel.innerHTML = `
-        <div class="go-title">${theme.over}</div>
-        <div class="go-cause"><b>${theme.cause}</b> ${causeOfDeath}</div>
-        <div class="go-player">
-            <span class="go-player-flag">${currentUser ? (countryFlag(currentUser.country) || '🎮') : '🎮'}</span>
-            <span class="go-player-name">${currentUser ? currentUser.username : 'Guest'}</span>
-        </div>
-        <div class="go-time" id="goTimeCounter">0.00s</div>
-        <div class="go-lives">
-            <div class="go-lives-bar"><i style="width:${100 * livedMs / (finalMs || 1)}%"></i></div>
-            <div><span>Seconds you lived</span><b>${livedSecs.toFixed(2)}</b></div>
-            <div class="ai"><span>Seconds AI lived for you</span><b>${(finalSecs - livedSecs).toFixed(2)}</b></div>
-            ${endingLine ? `<p>${endingLine}</p>` : ''}
-        </div>
-        <div class="go-stars" id="goStars"></div>
-        <div class="go-rank" id="goRank" style="color:${rankColor};animation-delay:0.9s">${rank}</div>
-        <div class="go-hook">${hook}</div>
-        ${opened.length ? `<div class="go-open">Open to you from now on: ${opened.join(', ')}</div>` : ''}
-        ${notOpened ? `<div class="go-open">AI ran part of the way, so ${notOpened} isn’t open to you yet. Get there yourself and it stays open, free.</div>` : ''}
-        <div class="go-restart" id="goRestart" style="visibility:hidden">${TOUCH ? 'Tap' : 'Press Enter / Space'} to restart</div>
-        <div id="goPathCanvas" style="margin-bottom:4px;"></div>
-        <div style="color:rgba(255,255,255,0.2);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:14px;">Your route this round</div>
-        <div class="go-stats">
-            <div class="go-stat" style="animation-delay:1.0s">
-                <div class="go-stat-label">Peak heart rate</div>
-                <div class="go-stat-value">♥ ${Math.round(Heart.peak)}</div>
-            </div>
-            <div class="go-stat" style="animation-delay:1.05s">
-                <div class="go-stat-label">Best ever</div>
-                <div class="go-stat-value">${highScore}s</div>
-            </div>
-            <div class="go-stat" style="animation-delay:1.1s">
-                <div class="go-stat-label">Best combo</div>
-                <div class="go-stat-value">×${bestCombo}</div>
-            </div>
-            <div class="go-stat" style="animation-delay:1.15s">
-                <div class="go-stat-label">Enemies dodged</div>
-                <div class="go-stat-value">${enemiesDodged}</div>
-            </div>
-            <div class="go-stat" style="animation-delay:1.2s">
-                <div class="go-stat-label">Closest call</div>
-                <div class="go-stat-value">${closestCall < 1 ? '&lt;1' : Math.round(closestCall)}px</div>
-            </div>
-            <div class="go-stat" style="animation-delay:1.25s">
-                <div class="go-stat-label">Nerve points</div>
-                <div class="go-stat-value">${nerve.toLocaleString()}</div>
-            </div>
-        </div>
-        <div class="go-badges">${badgeHTML}</div>
-        ${currentUser ? '<div class="go-saved" style="animation-delay:1.5s">' + (aiMs > 0 ? 'The seconds you lived are on the leaderboard.' : 'Score saved to leaderboard!') + '</div>' : ''}
-    `;
-    document.body.appendChild(panel);
-
     if (!window.View3D) drawPlayerPath();
-    drawPathInPanel(document.getElementById('goPathCanvas'));
-
-    // Animated time counter (counts up from 0 to final time over 1.3s)
-    const timeEl     = document.getElementById('goTimeCounter');
-    const countStart = performance.now();
-    const countDur   = 1300;
-    (function tick(now) {
-        const p  = Math.min((now - countStart) / countDur, 1);
-        const ms = Math.round(finalMs * p);
-        const s  = Math.floor(ms / 1000);
-        const cs = Math.floor((ms % 1000) / 10);
-        timeEl.textContent = `${s}.${String(cs).padStart(2, '0')}s`;
-        if (p < 1) requestAnimationFrame(tick);
-    })(performance.now());
-
-    // Stars pop in one by one
-    const starsEl = document.getElementById('goStars');
-    for (let i = 0; i < 5; i++) {
-        const star = document.createElement('span');
-        star.className = 'go-star';
-        star.textContent = i < stars ? '★' : '☆';
-        star.style.color = i < stars ? '#FFD700' : 'rgba(255,255,255,0.15)';
-        star.style.animationDelay = (1.0 + i * 0.12) + 's';
-        starsEl.appendChild(star);
-    }
-
-    // Leaderboard button
-    const lbBtn = document.createElement('button');
-    lbBtn.className   = 'go-lb-btn';
-    lbBtn.textContent = 'View Leaderboard';
-    lbBtn.addEventListener('click', showLeaderboard);
-    panel.appendChild(lbBtn);
-
-    // Restart almost at once ("one more go"), but not on a key still held from the run
-    setTimeout(() => {
-        document.getElementById('goRestart').style.visibility = 'visible';
-
-        function again(from) {
-            document.body.removeChild(overlay);
-            document.body.removeChild(panel);
-            document.removeEventListener('keydown', restart);
-            document.removeEventListener('touchstart', restart);
-            startGame(from);
-        }
-        function restart(e) {
-            if (e.type === 'keydown' && (e.repeat || (e.key !== 'Enter' && e.key !== ' '))) return;
-            if (Shop.isOpen || e.target.closest?.('button, #leaderboardOverlay')) return;
-            if (document.getElementById('leaderboardOverlay').style.display === 'flex') return;
-            e.preventDefault();
-            again(1);
-        }
-        // Straight back to the level this run ended in, or the farthest one open
-        const from = level > 1 ? level : Math.max(...Object.keys(LEVELS).filter(n => Shop.isOpenLevel(+n)));
-        if (from > 1) {
-            const button = document.createElement('button');
-            button.className   = 'go-lb-btn go-level-btn';
-            button.textContent = `Continue from ${from} · ${LEVELS[from].name}${Shop.isOpenLevel(from) ? '' : `   ${Shop.lock}`}`;
-            button.addEventListener('click', async () => { if (await Shop.offer(from)) again(from); });
-            document.getElementById('goRestart').after(button);
-        }
-        document.addEventListener('keydown', restart);
-        document.addEventListener('touchstart', restart, { passive: false });
-    }, 800);
+    Results.show({ finalMs, livedMs, inLevel, short, record, cause: pick(theme.lines.death[killer.type]), ghost: [...Shadow.path], aiRan: aiMs > levelAiMs });
 }
 
 // ===== START GAME =====
-function startGame(from = 1) {
-    startedAt = currentElapsedMs = LEVELS[from].start;
+// plan: for today's run or a race (runs.js); without one it is the story
+function startGame(from = 1, plan = null) {
+    run = { kind: 'story', rule: '', ease: 1, rival: null, seed: Math.floor(Math.random() * 2 ** 32), ...plan };
+    startedAt = currentElapsedMs = plan ? 0 : LEVELS[from].start;
     aiMs = 0;
     scenesDone = [];
     opened = [];
+    brought = [];
     notOpened = '';
     enterLevel(from); // before resizeCanvas(), which builds the level's set
     // Remove path-trace canvas from previous game-over (not the game canvas)
@@ -1602,6 +1612,7 @@ function startGame(from = 1) {
     dashUntil = dashReadyAt = repelReadyAt = invincibleUntil = 0;
     repelKeys.clear();
     heading   = { x: 0, y: -1 };
+    eyeYaw    = 0;
     wobble    = { x: 0, y: 0, vx: 0, vy: 0 };
     trail     = [];
     wasMoving = false;
@@ -1620,6 +1631,8 @@ function startGame(from = 1) {
     gameRunning = true;
     spawnFirstEnemies();
     announceLevel();
+    showBest();
+    Track.event('start', { level: theme.key, kind: run.kind });
 
     lastRafTime   = 0;
     rafId = requestAnimationFrame(gameLoop);
@@ -1833,33 +1846,4 @@ document.getElementById('backToIndex').addEventListener('click', () => {
     if (confirm('Are you sure you want to leave the game?')) window.location.href = 'index.html';
 });
 
-document.getElementById('startButton').addEventListener('click', async () => {
-    document.getElementById('gameInstructions').style.display = 'none';
-    await window.View3D?.playIntro(); // restarts after a game over go straight to startGame()
-    startGame();
-});
-
-// Every level after the first can be started directly once reached by playing, or bought. Only the seconds lived in such a run count
-function showScenes() {
-    const box = document.getElementById('sceneButtons');
-    box.textContent = '';
-    for (let n = 2; n <= LAST_LEVEL; n++) {
-        const button = document.createElement('button'), mine = Shop.isOpenLevel(n);
-        button.className = 'scene-btn' + (mine ? '' : ' locked');
-        button.innerHTML = `<b>${n}</b><span>${LEVELS[n].name}</span><small>${mine ? 'Play' : Shop.lock}</small>`;
-        button.addEventListener('click', async () => {
-            if (!await Shop.offer(n)) return;
-            document.getElementById('gameInstructions').style.display = 'none';
-            currentElapsedMs = LEVELS[n].start;
-            enterLevel(n); // the film needs the scene
-            await window.View3D?.playEnter();
-            startGame(n);
-        });
-        box.append(button);
-    }
-    document.getElementById('sceneHint').textContent = Shop.state.open.length === LAST_LEVEL - 1 ? '' : `Get there yourself and it stays open, free.${Shop.state.enabled ? ' Or jump straight in.' : ''}`;
-}
-document.addEventListener('shop:changed', showScenes);
-
-// ===== INIT =====
-checkAuth();
+// The lobby (lobby.js) starts runs and calls checkAuth()

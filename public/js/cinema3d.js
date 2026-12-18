@@ -47,6 +47,7 @@ export class Cinema {
             const finish = skipped => {
                 if (this.done) return;
                 this.done = true;
+                if (this.keepStill) try { this.still = this.snapshot(); } catch { /* a picture is a nicety */ }
                 document.removeEventListener('keydown', onKey, true);
                 $('introSkip').removeEventListener('click', skip);
                 this.closeScore(skipped);
@@ -99,6 +100,16 @@ export class Cinema {
         });
     }
 
+    // The film's key frame, as a picture: halfway through its last line
+    snapshot() {
+        const line = this.captions.filter(c => c.text).at(-1), t = line ? Math.min(this.length - 0.05, (line.from + line.to) / 2) : this.length * 0.7;
+        this.frame(t);
+        const from = this.view.renderer.domElement, scale = Math.min(1, 1600 / from.width);
+        const still = Object.assign(document.createElement('canvas'), { width: Math.round(from.width * scale), height: Math.round(from.height * scale) });
+        still.getContext('2d').drawImage(from, 0, 0, still.width, still.height); // readable only right after the frame
+        return still;
+    }
+
     frame(t) {
         const { view, cuts } = this, now = performance.now();
         const dt = Math.min(now - view.lastTime, 50);
@@ -119,6 +130,9 @@ export class Cinema {
         view.onStage = true; // in films the desk may stand in front of the player
         view.boss.visible = false;
         view.skull.visible = view.face.visible = view.player.visible = true;
+        view.eyeRig.visible = false;
+        view.eye = 0; // after a film, the eyes open again from above
+        view.lens();
         view.kid.visible = view.torch.visible = view.pack.visible = false;
         for (const rider of Object.values(view.riders)) rider.visible = false;
         if (this.power !== undefined) Sky.power = this.power;
@@ -147,7 +161,9 @@ export class Cinema {
         view.lean = 0;
     }
 
-    pose({ x, z, yaw, face, lift = 0, lean = 0, roll = 0, nod = 0, turn = 0, run = 0, sit, typing, phone, up, leap, reach = 0, hug, baby, torch, pack, push }) {
+    // hands: [near, far] reach, each 0 … 1, instead of `reach` for both; open: 0 … 1, the near palm turns up, empty;
+    // hug: true, or 0 … 1 to close the arms around somebody gradually
+    pose({ x, z, yaw, face, lift = 0, lean = 0, roll = 0, nod = 0, turn = 0, run = 0, sit, typing, phone, up, leap, reach = 0, hands, open = 0, hug, baby, torch, pack, push }) {
         const { view, t } = this, stride = REDUCED_MOTION ? 0.9 : t * 21;
         const hop = run ? Math.abs(Math.sin(stride)) * 6 * run : 0;
         view.me = { x: x + this.W / 2, y: z + this.H / 2 };
@@ -170,13 +186,19 @@ export class Cinema {
         for (const hand of view.hands) {
             const { side } = hand.userData, swing = Math.sin(stride + (side > 0 ? 0 : Math.PI)) * run;
             if (phone) { hand.position.set(side * 0.34, -0.95, 1.12); hand.rotation.set(-1.9, 0, side * 0.4); }
-            else if (hug) { hand.position.set(side * 0.5, -1.05, 1.25); hand.rotation.set(-1.7, 0, side * 0.7); }
+            else if (hug === true || hug >= 1) { hand.position.set(side * 0.5, -1.05, 1.25); hand.rotation.set(-1.7, 0, side * 0.7); }
             else if (typing) { hand.position.set(side * 0.42, -1.08 + (REDUCED_MOTION ? 0 : Math.max(0, Math.sin(t * 17 + side)) * 0.07), 1.05); hand.rotation.set(-1.7, 0, 0); }
             else if (leap) { hand.position.set(side * 1.05, side > 0 ? -0.3 : -1.1, side > 0 ? 0.75 : -0.35); hand.rotation.set(side > 0 ? -2.4 : -0.6, 0, side * 0.5); }
             else if (up) { hand.position.set(side * 1.16, -0.45 + Math.sin(t * 20 + side) * 0.12, 0.1); hand.rotation.set(Math.PI, 0, -side * 0.5); }
             else {
-                hand.position.set(side * mix(0.86, 1.2, reach), mix(-1.25, -0.95, reach) + Math.abs(swing) * 0.25, swing * 0.75 + reach * 0.75);
-                hand.rotation.set(-swing * 1.1 - 0.3 - reach * 1.2, 0, side * 0.35);
+                const r = hands ? hands[side < 0 ? 0 : 1] : reach, palm = hands && side < 0 ? open : 0;
+                hand.position.set(side * mix(0.86, 1.05, r), mix(-1.25, -0.82, r) + Math.abs(swing) * 0.25, swing * 0.75 + r * (hands ? 1.15 : 0.75));
+                hand.rotation.set(-swing * 1.1 - 0.3 - r * 1.2 - palm * 0.5, palm * side * 0.6, side * 0.35);
+                if (hug > 0) { // closing around somebody
+                    const k = hug * hug * (3 - 2 * hug);
+                    hand.position.lerp(this.target.set(side * 0.5, -1.05, 1.25), k);
+                    hand.rotation.set(mix(hand.rotation.x, -1.7, k), hand.rotation.y * (1 - k), mix(hand.rotation.z, side * 0.7, k));
+                }
             }
         }
         if (torch) view.carryTorch(performance.now(), true);

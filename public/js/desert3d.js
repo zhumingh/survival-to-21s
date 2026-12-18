@@ -1,7 +1,7 @@
 // Level 8 in 3D: after people. A dry lake, what fell out of the sky, and one small machine worth carrying.
 
 import * as THREE from './vendor/three.min.js';
-import { FLAT, FRONT, angryEyes, ball, box, canvasTexture, hoop, model, part, pill, plate, quad, soft, tube } from './models3d.js';
+import { FLAT, FRONT, angryEyes, playerHead, ball, box, canvasTexture, hoop, model, part, pill, plate, quad, soft, tube } from './models3d.js';
 import { SetBuilder } from './set3d.js';
 
 const RUST = '#b4602c', RUST2 = '#8a4420', STEEL = '#aab2bc', PANEL = '#23406a', SAND = '#c98a52';
@@ -30,9 +30,9 @@ export const TOYS = {
 export const poncho = () => model([
     part(cone(1.05, 1.4, 22), '#d0703a', [0, -1.28, -0.1]), ...[-1.08, -1.46, -1.78].map((y, i) => part(hoop(0.42 + i * 0.22, 0.05, 6, 26), i % 2 ? '#2f8f8a' : '#f2d49a', [0, y, -0.1], FLAT)), part(hoop(0.46, 0.14, 8, 22), '#f2d49a', [0, -0.88, -0.1], [1.4, 0, 0]), part(soft(0.95, 0.36, 0.7, 0.16), '#5a4a3c', [0, -1.82, -0.1])
 ], 0.85);
-export const dustyHead = () => model([
-    part(ball(1, 36), '#ffdc1f'), ...[-0.35, 0, 0.35].map(a => part(pill(0.05, 0.3), '#f2efe8', [Math.sin(a) * 0.3, 1.08, -0.05], [-0.2, 0, -a * 1.6])), part(hoop(1.0, 0.06, 6, 36), '#5a3a22', [0, 0.52, 0], [1.42, 0, 0], [0.88, 0.88, 1]), ...[-1, 1].flatMap(side => [part(tube(0.23, 0.23, 0.13, 18), '#8a6a3a', [side * 0.27, 0.66, 0.68], [1.0, 0, 0]), part(tube(0.185, 0.185, 0.15, 18), '#8fd8e8', [side * 0.27, 0.67, 0.69], [1.0, 0, 0])])
-], 0.8);
+export const dustyHead = () => playerHead(0.95, [
+    part(hoop(1.13, 0.07, 6, 36), '#5a3a22', [0, 0.56, 0], [1.42, 0, 0], [0.9, 0.9, 1]), ...[-1, 1].flatMap(side => [part(tube(0.23, 0.23, 0.13, 18), '#8a6a3a', [side * 0.3, 0.74, 0.78], [1.0, 0, 0]), part(tube(0.185, 0.185, 0.15, 18), '#8fd8e8', [side * 0.3, 0.75, 0.8], [1.0, 0, 0])])
+]);
 
 // ===== BOSS: scrap collection =====
 export const magnet = () => model([

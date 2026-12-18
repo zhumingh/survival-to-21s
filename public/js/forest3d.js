@@ -1,7 +1,7 @@
 // Level 5 in 3D: the first forest. Same conventions as models3d.js: characters about 1 unit tall facing +z, scenery in game pixels.
 
 import * as THREE from './vendor/three.min.js';
-import { FLAT, FRONT, angryEyes, ball, box, hoop, model, part, pill, plate, soft, tube } from './models3d.js';
+import { FLAT, FRONT, HAIR, angryEyes, ball, box, hoop, model, part, pill, plate, soft, tube } from './models3d.js';
 import { SetBuilder } from './set3d.js';
 
 const cone = (r, h, sides = 10) => new THREE.ConeGeometry(r, h, sides);
@@ -53,7 +53,7 @@ export const hide = () => model([
     part(soft(1.12, 0.42, 0.8, 0.14, 2), '#96592a', [0, -1.76, -0.1]), ...Array.from({ length: 7 }, (_, i) => part(cone(0.13, 0.3, 4), '#96592a', [-0.45 + i * 0.15, -2.0, 0.2], [Math.PI, 0, 0]))
 ], 0.85);
 export const wildHead = () => model([
-    part(ball(1, 36), '#ffdc1f'), ...Array.from({ length: 15 }, (_, i) => { const a = i / 15 * Math.PI * 2, r = 0.2 + (i % 3) * 0.24; return part(cone(0.17, 0.62, 6), i % 2 ? '#4a2a14' : '#5f381c', [Math.sin(a) * r, 1.0 - r * 0.24, Math.cos(a) * r - 0.2], [Math.cos(a) * r * 1.1 - 0.25, 0, -Math.sin(a) * r * 1.3]); })
+    part(ball(1, 36), '#ffdc1f'), ...Array.from({ length: 15 }, (_, i) => { const a = i / 15 * Math.PI * 2, r = 0.2 + (i % 3) * 0.24; return part(cone(0.17, 0.62, 6), HAIR, [Math.sin(a) * r, 1.0 - r * 0.24, Math.cos(a) * r - 0.2], [Math.cos(a) * r * 1.1 - 0.25, 0, -Math.sin(a) * r * 1.3]); })
 ], 0.8);
 // Carried in the right hand; the flame is drawn by the view
 export const torch = () => model([part(tube(0.085, 0.06, 1.35, 8), '#7a4a24', [0, 0.2, 0]), part(ball(0.19, 10), '#33201a', [0, 0.92, 0], [0, 0, 0], [1, 1.2, 1]), ...[0.74, 0.84].map(y => part(hoop(0.13, 0.035, 5, 12), '#c9a06a', [0, y, 0], FLAT))], 0.8);

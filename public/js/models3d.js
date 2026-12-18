@@ -4,6 +4,16 @@
 
 import * as THREE from './vendor/three.min.js';
 
+// Who runs home: chosen before the first run (wardrobe.js). See PLAYER
+export const LOOKS = [
+    { id: 'kai', name: 'Kai', zh: '阿凯', skin: '#e9b48c', hair: '#1f1b24', accent: '#17a69f', line: 'Stays up late. Knows every shortcut.', lineZh: '熬夜冠军，认得每一条近路。' },
+    { id: 'mira', name: 'Mira', zh: '米拉', skin: '#8c5636', hair: '#22150f', accent: '#f4a51c', line: 'Laughs first, runs fastest.', lineZh: '笑得最早，跑得最快。' },
+    { id: 'juno', name: 'Juno', zh: '朱诺', skin: '#f6d3bd', hair: '#15151b', accent: '#e8364a', line: 'Calm, precise, never late. Until today.', lineZh: '冷静、精准，从不迟到。除了今天。' },
+    { id: 'bo', name: 'Bo', zh: '波波', skin: '#f1c193', hair: '#c4572b', accent: '#3fae5a', line: 'Trips a lot. Gets up every time.', lineZh: '常常摔倒，每次都爬起来。', freckles: true }
+];
+export const LOOK = { ...LOOKS[0] };
+export const setLook = id => Object.assign(LOOK, LOOKS.find(look => look.id === id) || LOOKS[0]);
+
 // ===== BUILDING BLOCKS =====
 export function part(geometry, color, position = [0, 0, 0], rotation = [0, 0, 0], scale = [1, 1, 1]) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -16,8 +26,10 @@ export function part(geometry, color, position = [0, 0, 0], rotation = [0, 0, 0]
     return paint(g, color);
 }
 
+// The family's skin and hair are written as these two colors and painted in the look the player chose
+export const SKIN = '#ffdc1f', HAIR = '#5b3413';
 function paint(g, color) {
-    const c = new THREE.Color(color);
+    const c = new THREE.Color(color === SKIN ? LOOK.skin : color === HAIR ? LOOK.hair : color);
     const colors = new Float32Array(g.attributes.position.count * 3);
     for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -174,26 +186,82 @@ export const MODELS = {
 };
 
 // ===== PLAYER (head radius is 1) =====
-export const playerHead = (hair = '#5b3413') => model([
-    part(ball(1, 36), '#ffdc1f'),
-    // Three hairs, doing their best
-    ...[-0.35, 0, 0.35].map(a => part(pill(0.05, 0.3), hair, [Math.sin(a) * 0.3, 1.08, -0.05], [-0.2, 0, -a * 1.6]))
+// Who runs home: chosen before the first run (wardrobe.js). Skin and hair are passed on to the whole family
+// (baby, child, parents) through SKIN and HAIR; the clothes still follow the level.
+// Face features sit within about 0.45 of the head's front, so hair stays above y 0.5 there.
+
+// A part of a sphere around the head: phi around y (front is PI / 2), theta down from the top
+const shell = (r, phi0, phi, theta0, theta) => new THREE.SphereGeometry(r, 30, 18, phi0, phi, theta0, theta);
+const FRONT_PHI = Math.PI / 2;
+const greying = (hair, age) => '#' + new THREE.Color(hair).lerp(new THREE.Color('#ecebe8'), age).getHexString();
+
+const HAIRDOS = {
+    // A swept quiff, short at the back; round glasses
+    kai: (hair, look) => [
+        part(shell(1.05, 0, Math.PI * 2, 0, 0.98), hair),
+        part(shell(1.04, Math.PI * 0.95, Math.PI * 1.1, 0, 1.95), hair),
+        part(ball(0.62, 18), hair, [0.1, 0.9, 0.28], [-0.45, 0, -0.18], [1.3, 0.55, 1.05]),
+        part(ball(0.42, 14), hair, [0.28, 0.98, 0.62], [-0.7, 0, -0.3], [1.25, 0.5, 0.9]),
+        part(hoop(0.14, 0.045, 6, 12, 3.6), hair, [-0.2, 0.72, 0.86], [0.2, 0.3, 1.9]),
+        ...[-1, 1].flatMap(side => [
+            part(hoop(0.215, 0.042, 6, 22), '#2a1c18', [side * 0.29, 0.14, 1.02], [0, side * 0.28, 0]),
+            part(box(0.045, 0.04, 0.9), '#2a1c18', [side * 0.835, 0.18, 0.59], [0, side * -0.51, 0])
+        ]),
+        part(hoop(0.08, 0.035, 5, 10, Math.PI), '#2a1c18', [0, 0.17, 1.07], [0, 0, 0])
+    ],
+    // A cloud of curls behind a headband; small gold hoops
+    mira: (hair, look) => [
+        part(shell(1.04, 0, Math.PI * 2, 0, 1.0), hair),
+        part(shell(1.03, Math.PI * 0.9, Math.PI * 1.2, 0, 2.0), hair),
+        ...Array.from({ length: 22 }, (_, i) => {
+            const t = i / 22, a = i * 2.399, up = 1 - t * 1.25, around = Math.sqrt(Math.max(0, 1 - up * up));
+            let x = Math.cos(a) * around, y = up, z = Math.sin(a) * around;
+            if (z > 0.15 && y < 0.62) z = -Math.abs(z) * 0.6; // never over the face
+            const r = 0.42 + (i % 3) * 0.06;
+            return part(ball(r, 12), i % 4 ? hair : greying(hair, 0.06), [x * 1.0, 0.25 + y * 0.92, z * 1.0 - 0.18]);
+        }),
+        part(hoop(1.02, 0.075, 6, 40), look.accent, [0, 0.58, 0.04], [1.25, 0, 0]),
+        ...[-1, 1].map(side => part(hoop(0.12, 0.028, 5, 14), '#f2c14e', [side * 1.0, -0.34, 0.08], [0, Math.PI / 2, 0]))
+    ],
+    // A blunt bob with a straight fringe; a red clip
+    juno: (hair, look) => [
+        part(shell(1.07, 0, Math.PI * 2, 0, 0.92), hair),
+        part(shell(1.08, FRONT_PHI + 0.78, Math.PI * 2 - 1.56, 0, 2.05), hair),
+        part(shell(1.075, FRONT_PHI - 0.86, 1.72, 0.5, 0.48), hair),
+        ...[-1, 1].map(side => part(soft(0.2, 0.62, 0.42, 0.09, 2), hair, [side * 0.98, -0.32, 0.22], [0, 0, side * 0.08])),
+        part(soft(0.3, 0.09, 0.08, 0.035, 1), look.accent, [-0.62, 0.66, 0.66], [0, -0.7, 0.5])
+    ],
+    // Short ginger hair and a bun on top, tied with green
+    bo: (hair, look) => [
+        part(shell(1.045, 0, Math.PI * 2, 0, 1.0), hair),
+        part(shell(1.04, Math.PI * 0.95, Math.PI * 1.1, 0, 1.75), hair),
+        part(ball(0.42, 14), hair, [0, 1.2, -0.28]),
+        part(hoop(0.25, 0.07, 6, 16), look.accent, [0, 1.0, -0.22], [1.35, 0, 0]),
+        ...[-0.4, -0.1, 0.25].map((x, i) => part(pill(0.07, 0.22), hair, [x, 0.92, 0.48], [1.0 + i * 0.1, 0, -x], [1, 1, 0.7]))
+    ]
+};
+
+// age: 0 (young) … 1 (white haired); extra: parts a level adds (goggles, a wilder head)
+export const playerHead = (age = 0, extra = [], look = LOOK) => model([
+    part(ball(1, 36), look.skin),
+    ...HAIRDOS[look.id](greying(look.hair, age), look),
+    ...extra
 ], 0.8);
 
-export const playerBody = () => model([
+export const playerBody = (look = LOOK) => model([
     part(soft(1.3, 1.05, 0.86, 0.36, 4), '#2d4a8f', [0, -1.28, -0.12]),
     part(plate([[-0.3, 0.3], [0, -0.42], [0.3, 0.3]], 0.1), '#ffffff', [0, -1.08, 0.3]),
     part(plate([[-0.34, 0.16], [-0.06, -0.12], [0, 0.1]], 0.14), '#f1f5ff', [0, -0.93, 0.36]),
     part(plate([[0.34, 0.16], [0, 0.1], [0.06, -0.12]], 0.14), '#f1f5ff', [0, -0.93, 0.36]),
-    part(soft(0.2, 0.18, 0.16, 0.06), '#ff3350', [0, -0.98, 0.42]),
-    part(plate([[-0.07, 0.28], [-0.15, -0.2], [0, -0.36], [0.15, -0.2], [0.07, 0.28]], 0.1), '#e8203f', [0, -1.34, 0.36], [-0.08, 0, 0]),
+    part(soft(0.2, 0.18, 0.16, 0.06), look.accent, [0, -0.98, 0.42]),
+    part(plate([[-0.07, 0.28], [-0.15, -0.2], [0, -0.36], [0.15, -0.2], [0.07, 0.28]], 0.1), look.accent, [0, -1.34, 0.36], [-0.08, 0, 0]),
     part(soft(0.24, 0.18, 0.04, 0.02, 1), '#ffffff', [0.4, -1.2, 0.33]),
     part(box(0.14, 0.04, 0.02), '#19c37d', [0.4, -1.2, 0.36]),
     part(soft(0.95, 0.4, 0.7, 0.16), '#22305c', [0, -1.76, -0.1])
 ], 0.85);
 
-export const playerHand = (sleeve = '#2d4a8f', cuff = '#ffffff') => model([
-    part(ball(0.25, 12), '#ffdc1f'),
+export const playerHand = (sleeve = '#2d4a8f', cuff = '#ffffff', skin = SKIN) => model([
+    part(ball(0.25, 12), skin),
     part(tube(0.2, 0.25, 0.14, 12), cuff, [0, 0.2, 0]),
     part(tube(0.25, 0.28, 0.16, 12), sleeve, [0, 0.32, 0])
 ], 0.9);

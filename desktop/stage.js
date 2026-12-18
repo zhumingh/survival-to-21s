@@ -7,7 +7,7 @@ const own = require('./package.json');
 
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage);
-for (const name of ['server.js', 'payments.js', 'sessions.js', 'public']) fs.cpSync(path.join(root, name), path.join(stage, name), { recursive: true, filter: from => path.basename(from) !== '.DS_Store' });
+for (const name of ['server.js', 'pages.js', 'payments.js', 'play.js', 'sessions.js', 'public']) fs.cpSync(path.join(root, name), path.join(stage, name), { recursive: true, filter: from => path.basename(from) !== '.DS_Store' });
 fs.copyFileSync(path.join(__dirname, 'main.js'), path.join(stage, 'main.js'));
 
 // The very packages the web version was tested with
@@ -23,7 +23,7 @@ const add = (name, from) => {
     if (from === root) dependencies[name] = info.version;
     for (const next of Object.keys(info.dependencies || {})) add(next, source);
 };
-for (const name of ['express', 'express-session', 'bcryptjs']) add(name, root);
+for (const name of ['express', 'express-session', 'bcryptjs', 'compression']) add(name, root);
 
 // Electron has SQLite built in, with the same calls as better-sqlite3. So there is no machine code to
 // compile, and one app runs on both Apple and Intel Macs

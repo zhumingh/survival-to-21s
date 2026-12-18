@@ -120,7 +120,7 @@ export class HerHand extends StageFilm {
         // She looks at the hand before she looks at you
         const reach = smooth(3.2, 4.2, t), sway = REDUCED_MOTION ? 0 : Math.sin(t * 1.5) * 0.02 * known;
         view.placeRider({ x, z, yaw: mix(0.2, 0.9, smooth(0.2, 1, t)), mood: t > 4.3 ? 'hold' : 'calm', size: HER, roll: sway });
-        this.pose({ x: x + 47, z: z + 29, yaw: -1.35, lift: 0, lean: 0.1 * reach, reach: 0, hug: reach > 0.35, nod: 0.02, roll: -sway, face: t < 3.4 ? 'unsure' : t < 4.8 ? '🙂' : 'moved' });
+        this.pose({ x: x + 47, z: z + 29, yaw: -1.35, lift: 0, lean: 0.1 * reach, reach: 0, hug: smooth(0.2, 0.65, reach), nod: 0.02, roll: -sway, face: t < 3.4 ? 'unsure' : t < 4.8 ? '🙂' : 'moved' });
         if (kind === 'both') this.placeBot(x + 108, z + 18, -0.8, { size: 1.2 });
         this.lamp(known > 0.5 ? GOLD : TEA, x + 34, 96, z + 110, 80 + 110 * known);
         if (known > 0) for (let i = 0; i < 12 && !REDUCED_MOTION; i++) { const p = (t * 0.14 + i * 0.137) % 1; this.light(x + 26 + Math.sin(i * 9.7) * 80, 20 + p * 110, z + 40 + Math.cos(i * 5.3) * 40, 4 + i % 3 * 2, '#ffd890', Math.sin(p * Math.PI) * 0.8 * known); }

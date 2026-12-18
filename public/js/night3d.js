@@ -10,12 +10,12 @@ const BABY = 9.5; // the baby's head radius when it isn't in the carrier
 
 // What both films need from the nursery
 class NurseryFilm extends StageFilm {
-    placeBaby(mood, x, y, z, yaw = 0, roll = 0) {
+    placeBaby(mood, x, y, z, yaw = 0, roll = 0, size = BABY) {
         const { view } = this;
         view.dressPlayer(mood, 'floor');
         view.baby.position.set(x, y, z);
         view.baby.rotation.set(0, yaw, roll);
-        view.baby.scale.setScalar(BABY);
+        view.baby.scale.setScalar(size);
     }
 }
 
@@ -58,11 +58,24 @@ export class Night extends NurseryFilm {
     }
 
     // Picked up, and suddenly everything is fine
+    // The arms close as the baby arrives, and it flies the last bit exactly to where it will sit;
+    // held, it stops crying before it starts to laugh
     shotLift(u) {
-        const { x, z } = this.crib, up = smooth(0.35, 1.05, u), safe = u >= 1.05;
-        const rock = REDUCED_MOTION ? 0 : Math.sin(u * 3.2) * 0.07 * up;
-        this.pose({ x, z: z + 62, yaw: Math.PI - (Math.PI / 2 + 0.1) * smooth(0.95, 1.5, u), reach: safe ? 0 : 1, hug: safe, nod: 0.2, roll: rock, face: safe ? 'moved' : 'tired', baby: safe && 'happy' });
-        if (!safe) this.placeBaby('cry', mix(x + 8, x, up), 35 + BABY * 2.3 + Math.sin(up * Math.PI) * 16, mix(z + 14, z + 42, up), 0, 0);
+        const { view } = this, { x, z } = this.crib, up = smooth(0.35, 1.05, u), hold = smooth(0.75, 1.2, u), safe = u >= 1.05;
+        const rock = REDUCED_MOTION ? 0 : Math.sin(u * 3.2) * 0.07 * up, yaw = Math.PI - (Math.PI / 2 + 0.1) * smooth(0.95, 1.5, u);
+        const mood = up < 0.5 ? 'cry' : u < 1.45 ? 'calm' : 'happy';
+        this.pose({ x, z: z + 62, yaw, reach: 1 - hold, hug: hold, nod: 0.2 + 0.06 * hold, roll: rock, face: u < 1.25 ? 'tired' : 'moved', baby: mood });
+        if (!safe) { // still on its way up: from the crib to the chest, along a small arc
+            view.player.updateMatrixWorld(true);
+            const chest = view.baby.getWorldPosition(this.target).clone(), size = view.baby.getWorldScale(this.eye).x, k = up * up * (3 - 2 * up);
+            const bx = mix(x + 8, chest.x, k), by = mix(35 + BABY * 2.3, chest.y, k) + Math.sin(up * Math.PI) * 12, bz = mix(z + 14, chest.z, k), turn = mix(0, yaw, k), r = mix(BABY, size, k);
+            this.placeBaby(mood, bx, by, bz, turn, 0, r);
+            const grip = smooth(0.1, 0.38, u) * (1 - hold); // both hands under its arms, all the way up
+            if (grip > 0) for (const hand of view.hands) {
+                const { side } = hand.userData, want = view.head.worldToLocal(this.eye.set(bx + Math.cos(turn) * side * r * 1.05, by - r * 0.35, bz - Math.sin(turn) * side * r * 1.05));
+                hand.position.lerp(want, grip);
+            }
+        }
         this.lamp(WARM, x + 60, 92, z + 74, 40 + 50 * up);
         this.camera([x + 136 - u * 8, 58 - u * 2, z + 88 - u * 4], [x + 2, 29, z + 46 + 8 * up], 0.4);
     }
@@ -168,10 +181,10 @@ export class FirstSteps extends NurseryFilm {
 
     shotWalk(u) {
         const late = this.kind === 'both', arrive = late ? smooth(0.2, 1.3, u) : 1, hero = mix(230, 58, arrive);
-        const k = this.baby(u, -70, 34, 2.9), hug = k === 1;
+        const k = this.baby(u, -70, 34, 2.9), hug = smooth(0.9, 1, k) * smooth(2.6, 3.05, u); // the arms close as the last step lands
         this.pose({
-            x: hero, z: 0, yaw: -Math.PI / 2 + 0.35, run: arrive < 1 ? 0.9 : 0, lean: arrive < 1 ? 0.2 : 0.1, lift: -12 * arrive, reach: hug ? 0 : 1, hug,
-            nod: 0.2, roll: hug && !REDUCED_MOTION ? Math.sin(u * 2.6) * 0.06 : 0, face: late && u < 1.5 ? 'startled' : 'moved'
+            x: hero, z: 0, yaw: -Math.PI / 2 + 0.35, run: arrive < 1 ? 0.9 : 0, lean: arrive < 1 ? 0.2 : 0.1 + 0.05 * hug, lift: -12 * arrive, reach: 1 - hug, hug,
+            nod: 0.2, roll: REDUCED_MOTION ? 0 : Math.sin(u * 2.6) * 0.06 * hug, face: late && u < 1.5 ? 'startled' : 'moved'
         });
         this.placeBabyAgain();
         this.lamp(WARM, 10, 90, 60, 90);

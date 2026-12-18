@@ -128,13 +128,39 @@ export class TheFire extends StageFilm {
         this.camera([26 - u * 8, 42, z + 196 - u * 10], [4, 36, z], 1);
     }
 
+    // The handover, unhurried. They step toward each other; small hands come up before the torch arrives;
+    // for a moment both hold it, and it dips as the weight changes hands; the flame trails every move and
+    // flares when it is theirs; the old hand stays open a while before it comes down
     shotHand(u, now) {
-        const pass = smooth(0.7, 1.6, u), let_go = u > 1.7;
-        this.pose({ x: -36, z: 0, yaw: Math.PI / 2 - 0.25, reach: let_go ? 0 : 1, nod: 0.06, lean: 0.06 * (1 - pass), face: u < 1.5 ? '🙂' : 'moved' });
-        this.view.placeKid({ x: 34, z: 0, yaw: -Math.PI / 2 + 0.3 + (u > 2.3 ? smooth(2.3, 3, u) * 1.2 : 0), arms: 0.3 + 0.4 * pass });
-        this.torchAt(mix(-12, 15, pass), mix(30, 34, pass), 14, 17, mix(-0.2, 0.12, pass), now);
-        this.lamp(FIRE, 4, 66, 40, 170);
-        this.camera([4 - u * 3, 46, 152 - u * 8], [0, 37, 0], 1.3);
+        const { view, dt } = this;
+        const step = smooth(0.2, 1.0, u), offer = smooth(0.4, 1.3, u), ready = smooth(0.75, 1.35, u), hold = smooth(1.2, 1.5, u);
+        const weight = smooth(1.45, 1.9, u), release = smooth(1.95, 2.25, u), lower = smooth(2.4, 3.15, u), lift = smooth(2.05, 2.8, u);
+        this.pose({ x: mix(-38, -23, step), z: 0, yaw: Math.PI / 2 - 0.25, run: u > 0.2 && u < 1.0 ? 0.12 : 0, hands: [offer * (1 - lower * 0.85), 0.12], open: release * (1 - lower),
+            nod: 0.08 + 0.06 * offer - 0.05 * lift, lean: 0.13 * offer * (1 - lower), face: u < 1.6 ? '🙂' : 'moved' });
+        const turn = u > 2.4 ? smooth(2.4, 3.2, u) * 1.2 : 0;
+        view.placeKid({ x: mix(36, 20, step), z: 0, yaw: -Math.PI / 2 + 0.3 + turn, arms: 0.3, reach: ready * (1 - lift), lift: lift * 1.5 });
+        const mine = view.kidArms[1]; // the hand on our side takes it, and holds it up
+        mine.rotation.x += (0.35 - mine.rotation.x) * lift;
+        mine.rotation.z += (-0.72 - mine.rotation.z) * lift;
+        // Where the hands are, in the world: the torch is in the giver's, then in the child's
+        view.player.updateMatrixWorld(true);
+        view.kid.updateMatrixWorld(true);
+        const giver = view.hands[0].localToWorld(this.at.set(0, 0, 0)).clone();
+        const child = mine.localToWorld(this.at.set(0, 0.78, 0)).clone();
+        const grip = giver.lerp(child, weight);
+        grip.y -= Math.sin(weight * Math.PI) * 1.6; // the weight, changing hands
+        // The flame leans away from where the torch is going
+        const last = this.torchWas || grip, vx = dt ? (grip.x - last.x) / dt * 16 : 0, vy = dt ? (grip.y - last.y) / dt * 16 : 0;
+        this.torchWas = grip.clone();
+        this.flameLean = mix(this.flameLean || 0, clamp(vx * -0.06, -0.35, 0.35), 0.2);
+        this.handed.position.copy(grip);
+        this.handed.scale.setScalar(15);
+        this.handed.rotation.set(0, 0, mix(-0.18, 0.1, weight) + this.flameLean * 0.4);
+        this.handed.updateMatrixWorld();
+        const tip = this.handed.localToWorld(this.at.set(0, 1.06, 0)), flare = 1 + 0.3 * Math.sin(weight * Math.PI);
+        view.flame(tip.x - vx * 0.5, tip.y - 1.8 - vy * 0.3, tip.z, 15 * 1.5 * flare, now);
+        this.lamp(FIRE, grip.x, 66, 40, 170 * (0.9 + 0.25 * flare));
+        this.camera([4 - u * 3, 46, 150 - u * 8], [mix(-8, 4, weight), 37, 0], 1.3);
     }
 
     // The young one runs on. Out there, one by one, the fires become windows
@@ -153,6 +179,7 @@ export class TheFire extends StageFilm {
         const { hz } = this;
         for (let i = 0; i < 9; i++) this.note('triangle', 0.2 + i * (0.28 + i * 0.012), i % 3 ? 95 : 78, 42, 0.2, 0.5 - i * 0.035); // the drum slows down
         this.pad(2.6, [9, 21, 28], 3.4, 0.12);
+        this.note('sine', 4.85, 160, 95, 0.7, 0.07, { attack: 0.08 }); // the flame, as it changes hands
         [[3.4, 40], [4.1, 43], [4.8, 48], [5.6, 47]].forEach(([at, p]) => this.piano(at, p, 0.22, 2.2));
         // The whole lullaby at last, over four wide chords
         [[6.5, [5, 17, 24, 33]], [8.3, [0, 19, 28, 36]], [10.0, [7, 19, 26, 35]], [11.0, [0, 12, 19, 28, 36]]].forEach(([at, chord]) => this.pad(at, chord, 3.2, 0.12));

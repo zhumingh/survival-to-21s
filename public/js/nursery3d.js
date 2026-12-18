@@ -2,7 +2,7 @@
 // Same conventions as models3d.js: characters about 1 unit tall facing +z, furniture in game pixels.
 
 import * as THREE from './vendor/three.min.js';
-import { part, model, box, soft, ball, tube, hoop, pill, plate, angryEyes, quad, canvasTexture, FRONT, FLAT } from './models3d.js';
+import { LOOK, part, model, box, soft, ball, tube, hoop, pill, plate, angryEyes, quad, canvasTexture, FRONT, FLAT } from './models3d.js';
 
 // ===== TOYS THAT WON'T STAY IN THE BOX =====
 export const TOYS = {
@@ -264,7 +264,7 @@ const photoTexture = () => canvasTexture(CELL * PHOTOS, CELL, c => {
     const rect = (x, y, w, h, color, r = 0) => { c.fillStyle = color; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
     const arc = (x, y, r, from, to, w = 5, color = '#3a2210') => { c.strokeStyle = color; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); c.arc(x, y, r, from, to); c.stroke(); };
     const face = (x, y, r, look = 'smile') => {
-        disc(x, y, r, '#ffdc1f');
+        disc(x, y, r, LOOK.skin);
         for (const side of [-1, 1]) {
             if (look === 'asleep') arc(x + side * r * 0.4, y - r * 0.05, r * 0.16, 0.2, Math.PI - 0.2, r * 0.08);
             else if (look === 'laugh') arc(x + side * r * 0.4, y, r * 0.17, Math.PI, 0, r * 0.08);
@@ -274,7 +274,7 @@ const photoTexture = () => canvasTexture(CELL * PHOTOS, CELL, c => {
         if (look === 'laugh') { c.fillStyle = '#5a1414'; c.beginPath(); c.arc(x, y + r * 0.25, r * 0.34, 0, Math.PI); c.fill(); }
         else if (look === 'wow') disc(x, y + r * 0.42, r * 0.14, '#5a1414');
         else arc(x, y + r * 0.2, r * 0.28, 0.3, Math.PI - 0.3, r * 0.08);
-        arc(x, y - r * 1.08, r * 0.15, 0.5, 4.6, r * 0.08, '#5b3413');
+        arc(x, y - r * 1.08, r * 0.15, 0.5, 4.6, r * 0.08, LOOK.hair);
     };
     const scenes = [
         () => { rect(0, 0, 256, 256, '#f7d7c4'); face(128, 134, 72, 'laugh'); },                                             // first smile

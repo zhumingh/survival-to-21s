@@ -7,12 +7,19 @@
 //   going home   your mother's memory → the robot that ran for you → where all running began
 //
 // key:    the level's name in the code and in the database; its number may change when scenes are added
+// zh:     its name in Chinese, for the moment after its goal (ceremony.js)
 // room:   which ground, light and backdrop the shaders use (ROOM)
 //
 // goal:   ms to hold on in this scene; reaching it opens the next one
 // pace:   first and crowd: enemies at the start and at most, for a 1280 × 720 arena (smaller ones get fewer);
 //         spawnEvery (ms); deadlineEvery (ms per extra charging enemy), firstDeadlines; clutchEvery: ms until the last chance is back.
-//         Longer goals need calmer crowds: check changes with a simulation, not by feel
+//         Longer goals need calmer crowds: check changes with a simulation, not by feel.
+//         Tuned (Dec 2026) so a practised player (180 ms reactions, full difficulty) gets through about
+//         45 / 24 / 17 %  ·  23 / 20 / 18 %  ·  17 / 15 / 14 %  of tries. The office is the way in; from the nursery on,
+//         players found it too easy, so every later level was made about 1.5 times as hard (a third fewer get through).
+//         First visits are gentler still (Progress.ease)
+// quest:  the third star. count: a tally of game.js to bring to `of`; none: a tally that must stay at zero until the goal
+// keep:   what comes home from here (home3d.js)
 // events: [second, kind] with kind 'freeze' | 'ring'; afterwards one at random every 8s
 // week:   boss stages: the first at `from`, a new one every `each` seconds; after the last, the board is cleared
 // sky:    [second, mood] (MOODS in sky.js); `clear` is the mood once the week is over
@@ -24,8 +31,10 @@
 const LEVELS = {
     // ===== 1. THE OFFICE =====
     1: {
-        key: 'office', room: 1, name: 'The Office', goal: 21000,
-        pace: { first: 28, crowd: 55, spawnEvery: 120, deadlineEvery: 7000, firstDeadlines: 0, clutchEvery: 12000 },
+        key: 'office', zh: '办公室', room: 1, name: 'The Office', goal: 21000,
+        quest: { count: 'bowled', of: 4, text: 'Bowl over 4 of them on coffee', zh: '喝满咖啡，撞飞 4 个' },
+        keep: { icon: '💡', name: 'The light left on', zh: '一盏留着的灯', text: 'Somebody always left it on for you.', zhText: '总有人替你留着它。' },
+        pace: { first: 18, crowd: 36, spawnEvery: 185, deadlineEvery: 10800, firstDeadlines: 0, clutchEvery: 12000 },
         events: [[6, 'freeze'], [10, 'ring']],
         week: { from: 12, each: 2 }, // a whole week in eight seconds, and Friday just before the door opens
         sky: [[0, 'dusk'], [5, 'night'], [9, 'rain'], [12, 'storm']], clear: 'dawn',
@@ -48,10 +57,12 @@ const LEVELS = {
     // ===== 2. 3 A.M.: a new parent, with the baby strapped on =====
     // The player is terrified; the baby thinks it is the best game ever. Every near miss is a giggle.
     2: {
-        key: 'nursery', room: 2, name: '3 A.M.',
+        key: 'nursery', zh: '凌晨三点', room: 2, name: '3 A.M.',
         pitch: 'A newborn on your chest and a room full of toys that won’t sleep. You are terrified. The baby is delighted.',
+        quest: { count: 'grazes', of: 9, text: 'Make the baby giggle 9 times', zh: '逗宝宝笑 9 次' },
+        keep: { icon: '🛏️', name: 'The crib', zh: '婴儿床', text: 'Small enough, once.', zhText: '曾经，小得刚刚好。' },
         goal: 31000,
-        pace: { first: 23, crowd: 40, spawnEvery: 145, deadlineEvery: 10000, firstDeadlines: 0, clutchEvery: 10000 },
+        pace: { first: 17, crowd: 30, spawnEvery: 200, deadlineEvery: 13500, firstDeadlines: 0, clutchEvery: 10000 },
         events: [[6, 'freeze'], [12, 'ring'], [20, 'freeze'], [26, 'ring']],
         week: { from: 14, each: 4 },
         sky: [[0, 'small'], [9, 'wee'], [18, 'storm']], clear: 'dawn',
@@ -93,10 +104,12 @@ const LEVELS = {
     // ===== 3. SUNDAY: two sweaters for goalposts, and a promise =====
     // To you it is a patch of grass. To the child running beside you it is the World Cup final.
     3: {
-        key: 'sunday', room: 3, name: 'Sunday',
+        key: 'sunday', zh: '星期天', room: 3, name: 'Sunday',
         pitch: 'To you, a patch of grass. To the child running beside you, the World Cup final.',
+        quest: { count: 'combo', of: 4, text: 'Keep the ball up: a combo of 4', zh: '连续颠球：连击达到 4' },
+        keep: { icon: '⚽', name: 'The match ball', zh: '决赛用球', text: 'Nobody remembers the score. Everybody remembers the dive.', zhText: '没人记得比分，都记得那一扑。' },
         goal: 41000,
-        pace: { first: 20, crowd: 33, spawnEvery: 170, deadlineEvery: 13000, firstDeadlines: 0, clutchEvery: 9000 },
+        pace: { first: 20, crowd: 34, spawnEvery: 167, deadlineEvery: 12600, firstDeadlines: 0, clutchEvery: 9000 },
         events: [[6, 'freeze'], [13, 'ring'], [22, 'freeze'], [30, 'ring'], [36, 'freeze']],
         week: { from: 18, each: 5.5 },
         sky: [[0, 'noon'], [14, 'golden'], [28, 'flood']], clear: 'golden',
@@ -140,10 +153,12 @@ const LEVELS = {
     // Every near miss plays the next note of the lullaby from the first film, at the moment you played it.
     // The ending plays your song back, with your timing.
     4: {
-        key: 'shop', room: 4, name: 'The Music Shop',
+        key: 'shop', zh: '琴行', room: 4, name: 'The Music Shop',
         pitch: 'Every near miss plays the next note of a song. At the end, you hear what you played.',
+        quest: { count: 'grazes', of: 7, text: 'Play the first seven notes of the song', zh: '弹出这首歌的前 7 个音' },
+        keep: { icon: '🎹', name: 'The piano', zh: '钢琴', text: 'Out of tune, and played every night.', zhText: '音不准，但每晚都有人弹。' },
         goal: 21000,
-        pace: { first: 25, crowd: 47, spawnEvery: 130, deadlineEvery: 7500, firstDeadlines: 0, clutchEvery: 11000 },
+        pace: { first: 28, crowd: 53, spawnEvery: 118, deadlineEvery: 6800, firstDeadlines: 0, clutchEvery: 11000 },
         events: [[6, 'freeze'], [10, 'ring']],
         week: { from: 12, each: 2 },
         sky: [[0, 'shop'], [6, 'lamplight'], [13, 'encore']], clear: 'lamplight',
@@ -187,10 +202,12 @@ const LEVELS = {
     // ===== 5. THE WEDDING: the child's, already =====
     // Everything moves on the beat. Set off on the beat and you go further.
     5: {
-        key: 'wedding', room: 6, name: 'The Wedding',
+        key: 'wedding', zh: '婚礼', room: 6, name: 'The Wedding',
         pitch: 'Corks, cake and Uncle Bob. Everything moves on the beat: set off on the beat and you fly.',
+        quest: { count: 'beats', of: 20, text: 'Set off on the beat 20 times', zh: '踩着拍子出发 20 次' },
+        keep: { icon: '🖼️', name: 'The photograph', zh: '合影', text: 'Nobody is looking at the camera. Best one of the day.', zhText: '没人看镜头，却是那天最好的一张。' },
         goal: 31000, beatMs: 520,
-        pace: { first: 22, crowd: 38, spawnEvery: 150, deadlineEvery: 10000, firstDeadlines: 0, clutchEvery: 10000 },
+        pace: { first: 20, crowd: 35, spawnEvery: 164, deadlineEvery: 11000, firstDeadlines: 0, clutchEvery: 10000 },
         events: [[6, 'freeze'], [12, 'ring'], [20, 'freeze'], [26, 'ring']],
         week: { from: 14, each: 4 },
         sky: [[0, 'garden'], [12, 'party'], [22, 'lastsong']], clear: 'garden',
@@ -234,10 +251,12 @@ const LEVELS = {
     // ===== 6. THE CORRIDOR: pushing your father's wheelchair =====
     // Heavier, and slow to turn. He thinks it is the best thing that has happened all week.
     6: {
-        key: 'ward', room: 7, name: 'The Corridor',
+        key: 'ward', zh: '走廊', room: 7, name: 'The Corridor',
         pitch: 'Your father, a wheelchair, and one long corridor. It is heavy and slow to turn. He wants to go faster.',
+        quest: { none: 'dashes', text: 'A smooth ride: get there without a dash', zh: '平稳到达：全程不冲刺' },
+        keep: { icon: '👴', name: 'His chair', zh: '他的轮椅', text: 'He still says it was the fastest in town.', zhText: '他至今说，那是全城最快的一辆。' },
         goal: 41000, cart: true,
-        pace: { first: 18, crowd: 31, spawnEvery: 175, deadlineEvery: 14000, firstDeadlines: 0, clutchEvery: 9000 },
+        pace: { first: 21, crowd: 38, spawnEvery: 146, deadlineEvery: 11700, firstDeadlines: 0, clutchEvery: 9000 },
         events: [[6, 'freeze'], [13, 'ring'], [22, 'freeze'], [30, 'ring'], [36, 'freeze']],
         week: { from: 18, each: 5.5 },
         sky: [[0, 'ward'], [14, 'nightshift'], [30, 'smallhours']], clear: 'discharge',
@@ -282,10 +301,12 @@ const LEVELS = {
     // Everything you ever ran from comes back, with its face missing. The color drains from the room;
     // every near miss brings back some of it, and one word.
     7: {
-        key: 'memory', room: 8, name: 'The Quiet House',
+        key: 'memory', zh: '安静的房子', room: 8, name: 'The Quiet House',
         pitch: 'Your mother is forgetting. The color drains from the house, and every near miss brings a little of it back.',
+        quest: { count: 'grazes', of: 8, text: 'Bring back 8 memories', zh: '找回 8 段记忆' },
+        keep: { icon: '🚪', name: 'The blue door', zh: '蓝色的门', text: 'She forgot the address. Never the color.', zhText: '她忘了地址，没忘颜色。' },
         goal: 21000, fades: true,
-        pace: { first: 24, crowd: 46, spawnEvery: 130, deadlineEvery: 8000, firstDeadlines: 0, clutchEvery: 11000 },
+        pace: { first: 34, crowd: 64, spawnEvery: 93, deadlineEvery: 5700, firstDeadlines: 0, clutchEvery: 11000 },
         events: [[6, 'freeze'], [10, 'ring']],
         week: { from: 12, each: 2 },
         sky: [[0, 'teatime'], [8, 'fog']], clear: 'remembered',
@@ -328,10 +349,12 @@ const LEVELS = {
     // ===== 8. EMPTY BATTERY: now you carry it =====
     // The AI has run out of power. Q does nothing: it is in your arms.
     8: {
-        key: 'desert', room: 9, name: 'Empty Battery',
+        key: 'desert', zh: '电池耗尽', room: 9, name: 'Empty Battery',
         pitch: 'It ran for you all your life. Now its battery is empty, and it is a long way home. Your turn to carry.',
+        quest: { count: 'rampages', of: 1, text: 'Charge the robot up and wake it', zh: '给机器人充满电，唤醒它' },
+        keep: { icon: '🤖', name: 'The robot', zh: '机器人', text: 'Fully charged. It likes to watch you do things yourself.', zhText: '电满了。它喜欢看你自己来。' },
         goal: 31000, offline: 'Battery 0%', fuel: '🔋',
-        pace: { first: 20, crowd: 35, spawnEvery: 155, deadlineEvery: 11000, firstDeadlines: 0, clutchEvery: 9500 },
+        pace: { first: 24, crowd: 42, spawnEvery: 129, deadlineEvery: 9200, firstDeadlines: 0, clutchEvery: 9500 },
         events: [[6, 'freeze'], [12, 'ring'], [20, 'freeze'], [26, 'ring']],
         week: { from: 14, each: 4 },
         sky: [[0, 'glare'], [11, 'dust'], [22, 'afterglow']], clear: 'stars',
@@ -375,10 +398,12 @@ const LEVELS = {
     // ===== 9. THE FIRST FOREST: before offices, before music, before words =====
     // No signal: the AI does not work here. Fires are lit around the clearing as you hold on.
     9: {
-        key: 'forest', room: 5, name: 'The First Forest',
+        key: 'forest', zh: '最初的森林', room: 5, name: 'The First Forest',
         pitch: 'No signal, no autopilot. A torch, the dark, and where all the running began.',
+        quest: { count: 'dodged', of: 55, text: 'Shake off 55 shadows', zh: '甩开 55 个黑影' },
+        keep: { icon: '🔥', name: 'The fire', zh: '炉火', text: 'The first one was lit so that somebody could find the way back.', zhText: '第一堆火，是为了让人找到回来的路。' },
         goal: 41000, offline: 'No signal',
-        pace: { first: 18, crowd: 31, spawnEvery: 180, deadlineEvery: 15000, firstDeadlines: 0, clutchEvery: 9000 },
+        pace: { first: 22, crowd: 39, spawnEvery: 145, deadlineEvery: 12000, firstDeadlines: 0, clutchEvery: 9000 },
         events: [[6, 'freeze'], [13, 'ring'], [22, 'freeze'], [30, 'ring'], [36, 'freeze']],
         week: { from: 18, each: 5.5 },
         sky: [[0, 'jungle'], [13, 'mist'], [26, 'embers']], clear: 'firstlight',

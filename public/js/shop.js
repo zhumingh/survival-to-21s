@@ -13,12 +13,14 @@ const Shop = {
     },
 
     // Levels go by number in the game, and by key on the server
-    isOpenLevel(level) { return level === 1 || this.state.open.includes(LEVELS[level].key); },
+    isOpenLevel(level) { return level === 1 || this.state.open.includes(LEVELS[level].key) || Progress.has('reached', LEVELS[level].key); },
 
     // Reached by playing: from now on this level can be started directly, for free
     async reached(level, attempt = 0) {
         const { key } = LEVELS[level];
         if (!this.state.open.includes(key)) this.state.open.push(key);
+        Progress.add('reached', key);
+        if (!currentUser) return; // a guest's levels move into the account on signing in
         try { this.state.open = (await this.api('/api/shop/reached', { level: key })).open; }
         catch (err) { if (!err.status && attempt < 5) setTimeout(() => this.reached(level, attempt + 1), 4000); }
     },
@@ -60,13 +62,17 @@ const Shop = {
             el('shopClose').onclick = el('shopFree').onclick = () => close(false);
             el('shopPlay').onclick = () => close(true);
             el('shopPlay').hidden = true;
+            const guest = state.enabled && !currentUser; // a purchase needs an account to belong to
+            el('shopSignIn').hidden = !guest;
+            el('shopSignIn').onclick = () => { close(false); Results.close(); showAuthScreen(); };
             el('shopPay').hidden = el('shopLegal').hidden = !state.enabled; // no price where nothing can be bought
             el('shopFree').hidden = false;
             el('shop').hidden = false;
             document.addEventListener('keydown', keys, true);
             el('shopClose').focus();
             this.say('');
-            if (state.enabled) this.showButtons();
+            if (guest) { this.hideButtons(); this.say('Sign in first, so the level stays yours.'); }
+            else if (state.enabled) this.showButtons();
             else { this.hideButtons(); this.say('This scene opens once you get there on your own feet. Then it stays open, free.'); }
         });
     },
